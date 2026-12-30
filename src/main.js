@@ -1,0 +1,1048 @@
+// ============================================================
+// ARERAJ RUNNER 🦖 — Godzilla endless runner through real Areraj, Bihar.
+// Start: 26.551044, 84.641535 (owner-supplied). Landmark: Someshwarnath Mandir.
+// Only Endless Run. Only Godzilla. No levels / missions / bikes.
+// Stack: HTML + CSS + JS + Three.js (vendored in lib/). Guest-only saves.
+// ============================================================
+import * as THREE from 'three';
+import { GuestProfile } from './profile.js';
+import { AudioManager } from './audioManager.js';
+import {
+  buildGodzilla, buildHoverboard, buildJetpack, buildShieldBubble, buildTempleAura,
+  buildVehicle, buildLowBarrier, buildOverheadBarrier, buildCoin, buildPowerup,
+  buildSomeshwarnathTemple,
+} from './models.js';
+import { Environment } from './environment.js';
+
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const damp = (cur, target, lambda, dt) => lerp(cur, target, 1 - Math.exp(-lambda * dt));
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+const raf = () => new Promise(r => requestAnimationFrame(r));
+
+const LANE_X = [-2.3, 0, 2.3];
+const SPAWN_Z = -132;
+const TEMPLE_FIRST_AT = 320;      // metres — Someshwarnath Mandir position on the route
+const TEMPLE_REPEAT_EVERY = 850;  // looped Areraj-style blocks beyond it
+const START_SPEED = 11, MAX_SPEED = 30;
+
+// ------------------------------------------------------------------ profile / audio
+const profile = new GuestProfile();
+let audio;
+function setAudioStatus(txt) {
+  const s = '🎵 ' + txt;
+  if ($('audio-source-menu')) $('audio-source-menu').textContent = s;
+  if ($('audio-source-settings')) $('audio-source-settings').textContent = s;
+}
+audio = new AudioManager(profile, setAudioStatus);
+
+// ------------------------------------------------------------------ three setup
+const container = $('scene-container');
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+container.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x8fcbe8);
+scene.fog = new THREE.Fog(0xa8d2e6, 52, 138);
+
+const camera = new THREE.PerspectiveCamera(66, 1, 0.1, 400);
+camera.position.set(3, 2.4, 6);
+
+const hemi = new THREE.HemisphereLight(0xd6ecff, 0x8a7a52, 1.15);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff1cf, 2.1);
+sun.position.set(16, 28, 14);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -26; sun.shadow.camera.right = 26;
+sun.shadow.camera.top = 30; sun.shadow.camera.bottom = -22;
+sun.shadow.camera.near = 2; sun.shadow.camera.far = 80;
+sun.shadow.bias = -0.0006;
+sun.target.position.set(0, 0, -8);
+scene.add(sun); scene.add(sun.target);
+
+// distant Champaran hills (static far backdrop, both ends for menu/play views)
+{
+  const hillMat = new THREE.MeshStandardMaterial({ color: 0x7fa8a0, roughness: 1 });
+  const hillMat2 = new THREE.MeshStandardMaterial({ color: 0x93b8a6, roughness: 1 });
+  [[-38, -118, 34, 13], [4, -126, 44, 17], [44, -112, 30, 11], [-30, 96, 36, 12], [26, 104, 40, 15]].forEach(([x, z, w, h], i) => {
+    const hill = new THREE.Mesh(new THREE.ConeGeometry(w, h, 7), i % 2 ? hillMat : hillMat2);
+    hill.position.set(x, h / 2 - 1, z); hill.scale.z = 0.45; scene.add(hill);
+  });
+}
+
+// ------------------------------------------------------------------ actors
+const godzilla = buildGodzilla();
+scene.add(godzilla.group);
+const hoverboardMesh = buildHoverboard(); hoverboardMesh.visible = false; godzilla.group.add(hoverboardMesh);
+const jetpack = buildJetpack(); jetpack.group.visible = false; godzilla.body.add(jetpack.group);
+const shieldBubble = buildShieldBubble(); shieldBubble.visible = false; godzilla.group.add(shieldBubble);
+const templeAura = buildTempleAura(); templeAura.visible = false; godzilla.group.add(templeAura);
+
+const environment = new Environment(scene);
+const temple = buildSomeshwarnathTemple();
+temple.visible = false;
+scene.add(temple);
+
+// ------------------------------------------------------------------ pools
+function makePool(key, factory, prewarm) {
+  const free = [], active = [];
+  for (let i = 0; i < prewarm; i++) free.push(factory(i));
+  return {
+    free, active,
+    obtain() { const m = free.pop() || factory(active.length + free.length); scene.add(m); active.push(m); return m; },
+    release(m) {
+      const i = active.indexOf(m); if (i >= 0) active.splice(i, 1);
+      scene.remove(m); free.push(m);
+      // reset transforms that animations may have changed
+      m.rotation.set(0, 0, 0); m.position.y = 0;
+      m.traverse(o => { if (o.isMesh && o.material && o.material.transparent) o.material.opacity = o.material.userData.baseOpacity ?? o.material.opacity; });
+    },
+    releaseAll() { [...active].forEach(this.release); },
+  };
+}
+const VEHICLE_COLORS = [0xf2f2ee, 0xc0392b, 0x2e6da4, 0xd9b23a, 0x7a8894, 0x3d9970, 0xe8e2d2];
+const vehiclePools = {};
+['car', 'bus', 'truck', 'bolero', 'scorpio'].forEach((t, ti) => {
+  const n = (t === 'bus' || t === 'truck') ? 2 : (t === 'car' ? 5 : 3);
+  vehiclePools[t] = makePool(t, i => buildVehicle(t, VEHICLE_COLORS[(i + ti * 2) % VEHICLE_COLORS.length]), n);
+});
+const lowPool = makePool('low', () => buildLowBarrier(), 5);
+const overPool = makePool('over', () => buildOverheadBarrier(), 5);
+const coinPool = makePool('coin', () => buildCoin(), 90);
+const powerPools = {};
+['jetpack', 'magnet', 'shield', 'sneakers', 'multiplier', 'hoverboard'].forEach(t => {
+  powerPools[t] = makePool(t, () => buildPowerup(t), t === 'jetpack' ? 2 : 3);
+});
+
+// particles (pooled small boxes)
+const particles = [];
+for (let i = 0; i < 90; i++) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.11),
+    new THREE.MeshBasicMaterial({ color: 0xffc933 }));
+  m.visible = false; scene.add(m);
+  particles.push({ mesh: m, vel: new THREE.Vector3(), life: 0, maxLife: 1, spin: 0 });
+}
+function burst(x, y, z, color, n = 12, power = 5) {
+  let spawned = 0;
+  for (const p of particles) {
+    if (spawned >= n) break;
+    if (p.life > 0) continue;
+    spawned++;
+    p.life = p.maxLife = rand(0.35, 0.75);
+    p.mesh.visible = true;
+    p.mesh.material.color.setHex(color);
+    p.mesh.position.set(x, y, z);
+    p.mesh.scale.setScalar(rand(0.7, 1.7));
+    p.vel.set(rand(-1, 1) * power, rand(0.2, 1) * power * 1.2, rand(-1, 1) * power);
+    p.spin = rand(-10, 10);
+  }
+}
+function updateParticles(dt) {
+  for (const p of particles) {
+    if (p.life <= 0) continue;
+    p.life -= dt;
+    if (p.life <= 0) { p.mesh.visible = false; continue; }
+    p.vel.y -= 14 * dt;
+    p.mesh.position.addScaledVector(p.vel, dt);
+    p.mesh.rotation.x += p.spin * dt; p.mesh.rotation.y += p.spin * 0.7 * dt;
+    const s = clamp(p.life / p.maxLife, 0, 1);
+    p.mesh.scale.setScalar(Math.max(0.05, s * 1.4));
+  }
+}
+
+// ------------------------------------------------------------------ game state
+let state = 'loading'; // loading | menu | playing | paused | dying | gameover
+const G = {
+  time: 0, distance: 0, score: 0, coinsRun: 0,
+  speed: START_SPEED, lane: 1, playerX: 0, playerY: 0, vy: 0, grounded: true,
+  slideTimer: 0, graceTimer: 0, dieTimer: 0,
+  effects: { jetpack: 0, magnet: 0, shield: 0, sneakers: 0, multiplier: 0 },
+  boardStock: 1, boardActive: false, boardTimer: 0,
+  templeInvincible: 0, templeTriggeredThisRun: false,
+  nextObstacleAt: 45, nextCoinAt: 22, nextPowerAt: 150, nextSkyCoinAt: 0,
+  nextTempleAt: TEMPLE_FIRST_AT, templeActive: false, templeTriggeredHere: false,
+  animTime: 0, shake: 0, hintShown: false, coinPop: 0,
+  // live-checkpoint banking (coins/distance saved during the run, never double-counted)
+  bankedCoins: 0, bankedDistance: 0, runStartBest: 0, bankedThisRun: false, checkpointTimer: 0,
+};
+const obstacles = []; // {mesh,kind,lane,dims,extra,smashed,smashT,hitDone}
+const coins = [];     // {mesh,lane,y}
+const powerups = [];  // {mesh,type,lane,y,baseY,phase}
+
+const effSpeed = () => G.effects.jetpack > 0 ? Math.max(G.speed, 22) : G.speed;
+const isSliding = () => G.slideTimer > 0;
+const isInvincible = () => G.templeInvincible > 0 || G.graceTimer > 0;
+
+// ------------------------------------------------------------------ UI helpers
+let toastTimer = null;
+function toast(msg, ms = 1800) {
+  const el = $('toast'); el.textContent = msg; el.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), ms);
+}
+let announceTimer = null;
+function announce(msg, ms = 1500) {
+  const el = $('announce'); el.textContent = msg; el.classList.remove('hidden');
+  clearTimeout(announceTimer); announceTimer = setTimeout(() => el.classList.add('hidden'), ms);
+}
+function show(id, on = true) { $(id).classList.toggle('hidden', !on); }
+function fmt(n) { return Math.floor(n).toLocaleString('en-IN'); }
+
+function refreshProfileUI() {
+  $('menu-best').textContent = fmt(profile.highScore);
+  $('menu-coins').textContent = fmt(profile.coins);
+  $('menu-distance').textContent = fmt(profile.totalDistance) + ' m';
+  $('menu-guest-id').textContent = profile.id;
+  $('settings-guest-id').textContent = profile.id;
+  $('settings-best').textContent = fmt(profile.highScore);
+  $('settings-coins').textContent = fmt(profile.coins);
+  $('settings-distance').textContent = fmt(profile.totalDistance) + ' m';
+  $('go-guest-id').textContent = profile.id;
+}
+
+const PU_META = {
+  jetpack: { name: '🚀 JETPACK', cls: 'jetpack', dur: 5 },
+  magnet: { name: '🧲 MAGNET', cls: 'magnet', dur: 9 },
+  shield: { name: '🛡️ SHIELD', cls: 'shield', dur: 15 },
+  sneakers: { name: '👟 SUPER JUMP', cls: 'sneakers', dur: 9 },
+  multiplier: { name: '✖️2 MULTIPLIER', cls: 'multiplier', dur: 12 },
+};
+let chipTimer = 0;
+const chipEls = {};
+function syncChips(dt) {
+  chipTimer -= dt;
+  if (chipTimer > 0) return;
+  chipTimer = 0.08;
+  const wrap = $('power-chips');
+  const want = [];
+  if (G.effects.jetpack > 0) want.push('jetpack');
+  if (G.effects.magnet > 0) want.push('magnet');
+  if (G.effects.shield > 0) want.push('shield');
+  if (G.effects.sneakers > 0) want.push('sneakers');
+  if (G.effects.multiplier > 0) want.push('multiplier');
+  for (const k of Object.keys(chipEls)) if (!want.includes(k)) { chipEls[k].remove(); delete chipEls[k]; }
+  for (const k of want) {
+    if (!chipEls[k]) {
+      const d = document.createElement('div');
+      d.className = 'chip ' + PU_META[k].cls;
+      d.innerHTML = `<div class="chip-name"><span>${PU_META[k].name}</span><span class="chip-t"></span></div><div class="chip-bar"><div class="chip-fill"></div></div>`;
+      wrap.appendChild(d);
+      chipEls[k] = d;
+    }
+    const remain = G.effects[k], maxv = PU_META[k].dur;
+    chipEls[k].querySelector('.chip-fill').style.width = (clamp(remain / maxv, 0, 1) * 100) + '%';
+    chipEls[k].querySelector('.chip-t').textContent = remain.toFixed(1) + 's';
+  }
+  // board button
+  $('board-count').textContent = G.boardStock;
+  $('btn-board').classList.toggle('disabled', G.boardStock <= 0 && !G.boardActive);
+  $('board-bar-fill').style.width = G.boardActive ? (G.boardTimer / 20 * 100) + '%' : '0%';
+}
+
+// ------------------------------------------------------------------ spawning
+function spawnObstacle(kind, lane, z, extra = 0) {
+  let mesh, dims;
+  if (kind === 'low') { mesh = lowPool.obtain(); }
+  else if (kind === 'overhead') { mesh = overPool.obtain(); }
+  else { mesh = vehiclePools[kind].obtain(); }
+  dims = mesh.userData.dims;
+  mesh.position.set(LANE_X[lane], 0, z);
+  mesh.rotation.set(0, 0, 0);
+  obstacles.push({ mesh, kind, lane, dims, extra, smashed: false, smashT: 0, counted: false });
+  return lane;
+}
+function spawnRow() {
+  const difficulty = clamp(G.distance / 2600, 0, 1);
+  const roll = Math.random();
+  const lanes = [0, 1, 2].sort(() => Math.random() - 0.5);
+  let blocked = [];
+  if (roll < 0.16) { // low barriers — jump!
+    const k = Math.random() < 0.4 + difficulty * 0.3 ? 2 : 1;
+    blocked = lanes.slice(0, k);
+    blocked.forEach(l => spawnObstacle('low', l, SPAWN_Z));
+  } else if (roll < 0.32) { // overhead banners — slide!
+    const k = Math.random() < 0.35 + difficulty * 0.3 ? 2 : 1;
+    blocked = lanes.slice(0, k);
+    blocked.forEach(l => spawnObstacle('overhead', l, SPAWN_Z));
+  } else { // vehicles — always leave at least one free lane
+    const k = (Math.random() < 0.25 + difficulty * 0.4) ? 2 : 1;
+    blocked = lanes.slice(0, k);
+    blocked.forEach(l => {
+      const r = Math.random();
+      const type = r < 0.32 ? 'car' : r < 0.44 ? 'bus' : r < 0.56 ? 'truck' : r < 0.78 ? 'bolero' : 'scorpio';
+      const moving = Math.random() < 0.38;
+      spawnObstacle(type, l, SPAWN_Z, moving ? rand(2.2, 4.6) : 0);
+    });
+  }
+  // gap to next row scales with speed so it stays fair at top speed
+  const gap = Math.max(lerp(27, 20, difficulty) + rand(0, 9), G.speed * 0.95);
+  G.nextObstacleAt = G.distance + gap;
+  return blocked;
+}
+function spawnCoinLine(lane, z, count = 6, y = 0.95, arc = false) {
+  for (let i = 0; i < count; i++) {
+    const mesh = coinPool.obtain();
+    const yy = arc ? y + Math.sin((i / Math.max(1, count - 1)) * Math.PI) * 1.5 : y;
+    mesh.position.set(LANE_X[lane], yy, z - i * 1.7);
+    mesh.rotation.set(0, rand(0, 3), 0);
+    coins.push({ mesh, lane, y: yy });
+  }
+}
+function spawnPowerup(lane, z) {
+  const table = [['jetpack', 3], ['magnet', 4], ['shield', 4], ['sneakers', 4], ['multiplier', 3]];
+  if (G.boardStock < 2) table.push(['hoverboard', 2]);
+  let total = table.reduce((s, [, w]) => s + w, 0), r = Math.random() * total, type = 'magnet';
+  for (const [t, w] of table) { r -= w; if (r <= 0) { type = t; break; } }
+  const mesh = powerPools[type].obtain();
+  mesh.position.set(LANE_X[lane], 1.25, z);
+  powerups.push({ mesh, type, lane, phase: rand(0, 6) });
+}
+
+// ------------------------------------------------------------------ reset / flow
+function clearField() {
+  obstacles.forEach(o => {
+    if (['low'].includes(o.kind)) lowPool.release(o.mesh);
+    else if (o.kind === 'overhead') overPool.release(o.mesh);
+    else vehiclePools[o.kind].release(o.mesh);
+  });
+  obstacles.length = 0;
+  coins.forEach(c => coinPool.release(c.mesh)); coins.length = 0;
+  powerups.forEach(p => powerPools[p.type].release(p.mesh)); powerups.length = 0;
+}
+/** Persist this run's coins/distance/high-score deltas into the guest profile.
+    Safe to call any time: only the not-yet-banked delta is added, so a run's
+    earnings are counted exactly once whether it ends by crash, restart or Home. */
+function checkpointLive() {
+  const dc = G.coinsRun - G.bankedCoins;
+  if (dc > 0) { profile.data.coins += dc; G.bankedCoins = G.coinsRun; }
+  const dd = Math.floor(G.distance) - G.bankedDistance;
+  if (dd > 0) { profile.data.totalDistance += dd; G.bankedDistance = Math.floor(G.distance); }
+  const s = Math.floor(G.score);
+  if (s > profile.data.highScore) profile.data.highScore = s;
+  profile.save();
+}
+function finishBank() {
+  checkpointLive();
+  if (!G.bankedThisRun) { profile.data.gamesPlayed += 1; G.bankedThisRun = true; profile.save(); }
+  return { isNewBest: Math.floor(G.score) > G.runStartBest && G.score > 0 };
+}
+
+function resetRun() {
+  clearField();
+  Object.assign(G, {
+    distance: 0, score: 0, coinsRun: 0, speed: START_SPEED,
+    lane: 1, playerX: 0, playerY: 0, vy: 0, grounded: true,
+    slideTimer: 0, graceTimer: 0, shake: 0,
+    boardStock: 1, boardActive: false, boardTimer: 0,
+    templeInvincible: 0, templeTriggeredThisRun: false,
+    nextObstacleAt: 48, nextCoinAt: 26, nextPowerAt: 170, nextSkyCoinAt: 0,
+    nextTempleAt: TEMPLE_FIRST_AT, templeActive: false, templeTriggeredHere: false,
+    bankedCoins: 0, bankedDistance: 0, runStartBest: profile.highScore, bankedThisRun: false, checkpointTimer: 0,
+  });
+  G.effects = { jetpack: 0, magnet: 0, shield: 0, sneakers: 0, multiplier: 0 };
+  temple.visible = false; temple.position.set(0, 0, SPAWN_Z);
+  hoverboardMesh.visible = false;
+  jetpack.group.visible = false;
+  shieldBubble.visible = false;
+  templeAura.visible = false;
+  templeAura.userData.light.intensity = 0;
+  $('gold-flash').classList.remove('on');
+  show('temple-banner', false);
+  godzilla.body.rotation.set(0, 0, 0); godzilla.body.position.y = 0;
+  godzilla.group.position.set(0, 0, 0);
+  environment.reset();
+  // opening coins + a friendly first power-up, like a real Areraj welcome,
+  // plus early traffic so the action starts within seconds
+  spawnCoinLine(1, -34, 6);
+  spawnObstacle('car', 0, -56);
+  spawnCoinLine(2, -64, 5);
+  spawnObstacle('low', 1, -82);
+  spawnPowerup(1, -96);
+  spawnObstacle('bolero', 2, -112);
+}
+
+function startRun() {
+  if (state !== 'paused') resetRun();
+  state = 'playing';
+  show('menu', false); show('pause-menu', false); show('gameover', false);
+  show('settings-modal', false); show('howto-modal', false); show('about-modal', false); show('reset-modal', false);
+  show('hud', true);
+  audio.unlock();
+  audio.startBGM();
+  if (!G.hintShown) { G.hintShown = true; $('hint').style.opacity = '1'; setTimeout(() => { $('hint').style.opacity = '0.25'; }, 7000); }
+  $('hint').style.transition = 'opacity 1s';
+  toast('🦖 Run, Godzilla, run! — Areraj awaits', 2200);
+}
+function pauseGame() {
+  if (state !== 'playing') return;
+  checkpointLive();
+  state = 'paused';
+  $('pause-score').textContent = fmt(G.score);
+  $('pause-distance').textContent = fmt(G.distance) + ' m';
+  show('pause-menu', true);
+  audio.pauseBGM();
+}
+function resumeGame() {
+  if (state !== 'paused') return;
+  state = 'playing';
+  show('pause-menu', false); show('settings-modal', false);
+  audio.resumeBGM();
+}
+function goHome() {
+  if (state === 'playing' || state === 'paused' || state === 'dying') finishBank();
+  state = 'menu';
+  stopTempleEvent(false);
+  audio.stopMahadev();
+  audio.stopBGM();
+  Object.keys(chipEls).forEach(k => chipEls[k].remove()); for (const k in chipEls) delete chipEls[k];
+  resetRun();
+  refreshProfileUI();
+  show('hud', false); show('pause-menu', false); show('gameover', false); show('settings-modal', false);
+  show('menu', true);
+}
+function gameOver(ob) {
+  if (state !== 'playing') return;
+  state = 'dying'; G.dieTimer = 0.95; G.shake = 1;
+  burst(G.playerX, 1.2, -0.5, 0xe8552a, 18, 6);
+  burst(G.playerX, 1.2, -0.5, 0xffc933, 12, 4);
+  announce('💥 CRASH!', 900);
+  audio.pauseBGM();
+  setTimeout(() => {
+    if (state !== 'dying') return;
+    state = 'gameover';
+    audio.stopBGM();
+    const { isNewBest } = finishBank();
+    $('go-score').textContent = fmt(G.score);
+    $('go-distance').textContent = fmt(G.distance) + ' m';
+    $('go-coins-run').textContent = fmt(G.coinsRun);
+    $('go-best').textContent = fmt(profile.highScore);
+    $('go-coins-total').textContent = fmt(profile.coins);
+    show('new-best', isNewBest && G.score > 0);
+    show('hud', false);
+    show('gameover', true);
+    refreshProfileUI();
+    if (state !== 'gameover') return;
+    // leave the crashed Godzilla posed behind the panel; reset on next run
+  }, 950);
+}
+
+// ------------------------------------------------------------------ temple event
+function triggerTempleEvent() {
+  G.templeInvincible = 10;           // exactly 10 seconds
+  G.templeTriggeredThisRun = true;   // once per run — never re-triggers while nearby
+  G.shake = Math.max(G.shake, 0.35);
+  templeAura.visible = true;
+  templeAura.userData.light.intensity = 22;
+  $('gold-flash').classList.add('on');
+  show('temple-banner', true);
+  announce('🔱 HAR HAR MAHADEV!', 1800);
+  toast("🔱 Someshwarnath Mandir! Mahadev's blessing: 10s invincible!", 2600);
+  audio.playMahadev();               // exact owner-supplied clip (looped to fill 10s), BGM ducks
+  burst(G.playerX, 2.2, -0.4, 0xffc933, 26, 6);
+}
+function stopTempleEvent(resumeMusic = true) {
+  if (G.templeInvincible <= 0 && !templeAura.visible) return;
+  G.templeInvincible = 0;
+  templeAura.visible = false;
+  templeAura.userData.light.intensity = 0;
+  $('gold-flash').classList.remove('on');
+  show('temple-banner', false);
+  audio.stopMahadev();               // restores BGM volume
+  if (resumeMusic && state === 'playing') audio.resumeBGM();
+}
+
+// ------------------------------------------------------------------ collisions / pickups
+function smashObstacle(o) {
+  o.smashed = true; o.smashT = 0;
+  const y = o.kind === 'overhead' ? 1.9 : 1.0;
+  burst(o.mesh.position.x, y, o.mesh.position.z, o.kind === 'low' || o.kind === 'overhead' ? 0xe87a2a : 0xffc933, 14, 6);
+}
+function handleHit(o) {
+  if (isInvincible()) { smashObstacle(o); return; }
+  if (G.effects.jetpack > 0 && G.playerY > 3.4) return; // flying over everything
+  if (G.effects.shield > 0) {
+    G.effects.shield = 0; shieldBubble.visible = false;
+    G.graceTimer = 1.4;
+    smashObstacle(o);
+    announce('🛡️ SHIELD SAVED YOU!', 1200);
+    toast('Shield broke — 1.4s grace!', 1600);
+    burst(G.playerX, 1.3, -0.4, 0x42b8ff, 18, 6);
+    return;
+  }
+  if (G.boardActive) {
+    G.boardActive = false; G.boardTimer = 0; hoverboardMesh.visible = false;
+    G.graceTimer = 1.4;
+    smashObstacle(o);
+    announce('🛹 HOVERBOARD SAVED YOU!', 1200);
+    toast('Hoverboard broke!', 1600);
+    burst(G.playerX, 0.4, -0.3, 0x9f7bff, 16, 5);
+    return;
+  }
+  gameOver(o);
+}
+function checkObstacleCollision(o) {
+  if (o.smashed || o.counted) return;
+  const halfD = o.dims.d / 2 + 0.55;
+  if (Math.abs(o.mesh.position.z) > halfD) {
+    if (o.mesh.position.z > halfD + 0.6) o.counted = true;
+    return;
+  }
+  if (Math.abs(o.mesh.position.x - G.playerX) > o.dims.w / 2 + 0.42) return;
+  if (G.effects.jetpack > 0 && G.playerY > 3.4) return;
+  if (o.kind === 'low') {
+    if (G.playerY < 0.82) handleHit(o); // must jump (feet above the plank)
+  } else if (o.kind === 'overhead') {
+    if (!isSliding()) handleHit(o);     // must slide (clearance 1.35m)
+  } else { // vehicle — a well-timed jump can clear a low car roof; buses/trucks stay tall
+    if (G.playerY < o.dims.h + 0.12) handleHit(o);
+  }
+}
+function collectPowerup(p) {
+  const mult = G.effects.multiplier > 0 ? 2 : 1;
+  switch (p.type) {
+    case 'jetpack':
+      G.effects.jetpack = PU_META.jetpack.dur;
+      jetpack.group.visible = true;
+      announce('🚀 JETPACK!', 1100); toast('Flying! Grab the sky coins 🪙', 1800); break;
+    case 'magnet':
+      G.effects.magnet = PU_META.magnet.dur;
+      announce('🧲 COIN MAGNET!', 1100); break;
+    case 'shield':
+      G.effects.shield = PU_META.shield.dur; shieldBubble.visible = true;
+      announce('🛡️ SHIELD!', 1100); break;
+    case 'sneakers':
+      G.effects.sneakers = PU_META.sneakers.dur;
+      announce('👟 SUPER JUMP!', 1100); break;
+    case 'multiplier':
+      G.effects.multiplier = PU_META.multiplier.dur;
+      announce('✖️2 MULTIPLIER!', 1100); break;
+    case 'hoverboard':
+      G.boardStock = Math.min(2, G.boardStock + 1);
+      announce('🛹 +1 HOVERBOARD!', 1100);
+      toast('Press BOARD whenever you need it', 1800); break;
+  }
+  burst(p.mesh.position.x, 1.3, 0, 0xffd23e, 12, 4);
+  G.score += 25 * mult;
+}
+function activateBoard() {
+  if (state !== 'playing' || G.boardActive || G.boardStock <= 0) {
+    if (state === 'playing' && G.boardStock <= 0 && !G.boardActive) toast('🛹 No hoverboard — grab a purple board!', 1400);
+    return;
+  }
+  G.boardStock--; G.boardActive = true; G.boardTimer = 20;
+  hoverboardMesh.visible = true;
+  announce('🛹 HOVERBOARD!', 900);
+  burst(G.playerX, 0.3, 0, 0x35e0ff, 10, 3);
+}
+
+// ------------------------------------------------------------------ player actions
+function moveLane(dir) {
+  if (state !== 'playing') return;
+  const next = clamp(G.lane + dir, 0, 2);
+  if (next !== G.lane) { G.lane = next; G.slideTimer = Math.min(G.slideTimer, 0.15); }
+}
+function doJump() {
+  if (state !== 'playing') return;
+  if (G.effects.jetpack > 0) return;
+  if (G.grounded) {
+    G.vy = G.effects.sneakers > 0 ? 15.0 : 11.8;
+    G.grounded = false; G.slideTimer = 0;
+    burst(G.playerX, 0.15, 0.3, 0xd9c9a3, 5, 1.6);
+  }
+}
+function doSlide() {
+  if (state !== 'playing') return;
+  if (G.effects.jetpack > 0) return;
+  if (!G.grounded) G.vy = -27; // slam down fast
+  G.slideTimer = 0.78;
+}
+
+// ------------------------------------------------------------------ input
+let pDown = null, lastTapAt = 0;
+container.addEventListener('pointerdown', e => {
+  pDown = { x: e.clientX, y: e.clientY, t: performance.now() };
+  audio.unlock();
+});
+container.addEventListener('pointerup', e => {
+  if (!pDown) return;
+  const dx = e.clientX - pDown.x, dy = e.clientY - pDown.y;
+  const adx = Math.abs(dx), ady = Math.abs(dy);
+  const dtMs = performance.now() - pDown.t;
+  pDown = null;
+  if (state !== 'playing') return;
+  if (Math.max(adx, ady) > 26) {
+    if (adx > ady) moveLane(dx > 0 ? 1 : -1);
+    else if (dy < 0) doJump();
+    else doSlide();
+  } else if (dtMs < 320) { // tap → double-tap = hoverboard
+    const now = performance.now();
+    if (now - lastTapAt < 330) { activateBoard(); lastTapAt = 0; }
+    else lastTapAt = now;
+  }
+});
+container.addEventListener('contextmenu', e => e.preventDefault());
+
+window.addEventListener('keydown', e => {
+  const k = e.key;
+  if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(k)) e.preventDefault();
+  if (e.repeat) return;
+  if (state === 'loading') return;
+  if ((k === 'Enter' || k === ' ') && (state === 'menu' || state === 'gameover')) { startRun(); return; }
+  if (k === 'p' || k === 'P' || k === 'Escape') {
+    if (state === 'playing') pauseGame(); else if (state === 'paused') resumeGame();
+    return;
+  }
+  if (state !== 'playing') return;
+  switch (k) {
+    case 'ArrowLeft': case 'a': case 'A': moveLane(-1); break;
+    case 'ArrowRight': case 'd': case 'D': moveLane(1); break;
+    case 'ArrowUp': case 'w': case 'W': case ' ': doJump(); break;
+    case 'ArrowDown': case 's': case 'S': doSlide(); break;
+    case 'h': case 'H': activateBoard(); break;
+    case 'm': case 'M': toggleBgmMute(); break;
+  }
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'playing') pauseGame(); });
+
+// ------------------------------------------------------------------ UI wiring
+function toggleBgmMute() {
+  const muted = !profile.settings.bgmMuted;
+  audio.setBgmVolume(profile.settings.bgmVolume, muted);
+  syncAudioUI();
+}
+function syncAudioUI() {
+  $('rng-bgm').value = profile.settings.bgmVolume;
+  $('bgm-vol-label').textContent = profile.settings.bgmVolume + '%';
+  $('chk-bgm-mute').checked = profile.settings.bgmMuted;
+  $('rng-mah').value = profile.settings.mahadevVolume;
+  $('mah-vol-label').textContent = profile.settings.mahadevVolume + '%';
+  $('chk-mah-mute').checked = profile.settings.mahadevMuted;
+  $('btn-mute-hud').textContent = (profile.settings.bgmMuted || profile.settings.bgmVolume === 0) ? '🔇' : '🔊';
+}
+function wireUI() {
+  refreshProfileUI(); syncAudioUI();
+  $('sel-quality').value = profile.settings.quality;
+  $('btn-play').onclick = () => { audio.unlock(); startRun(); };
+  $('btn-restart-go').onclick = () => { audio.unlock(); startRun(); };
+  $('btn-restart-pause').onclick = () => { finishBank(); refreshProfileUI(); state = 'menu'; startRun(); };
+  $('btn-resume').onclick = resumeGame;
+  $('btn-home-pause').onclick = goHome;
+  $('btn-home-go').onclick = goHome;
+  $('btn-pause').onclick = e => { e.stopPropagation(); pauseGame(); };
+  $('btn-mute-hud').onclick = e => { e.stopPropagation(); audio.unlock(); toggleBgmMute(); };
+  $('btn-board').onclick = e => { e.stopPropagation(); audio.unlock(); activateBoard(); };
+  $('btn-howto').onclick = () => show('howto-modal', true);
+  $('btn-howto-close').onclick = () => show('howto-modal', false);
+  $('btn-about').onclick = () => show('about-modal', true);
+  $('btn-about-close').onclick = () => show('about-modal', false);
+  const openSettings = () => { syncAudioUI(); refreshProfileUI(); show('settings-modal', true); };
+  $('btn-settings-menu').onclick = openSettings;
+  $('btn-settings-pause').onclick = openSettings;
+  $('btn-settings-close').onclick = () => { show('settings-modal', false); };
+  $('btn-preview-mah').onclick = () => { audio.unlock(); audio.previewMahadev(6); toast('🔔 Mahadev preview (6s)…', 1500); };
+  $('rng-bgm').addEventListener('input', e => { audio.unlock(); audio.setBgmVolume(+e.target.value, +e.target.value === 0 ? profile.settings.bgmMuted : profile.settings.bgmMuted); syncAudioUI(); });
+  $('chk-bgm-mute').addEventListener('change', e => { audio.setBgmVolume(profile.settings.bgmVolume, e.target.checked); syncAudioUI(); });
+  $('rng-mah').addEventListener('input', e => { audio.setMahadevVolume(+e.target.value); syncAudioUI(); });
+  $('chk-mah-mute').addEventListener('change', e => { audio.setMahadevVolume(profile.settings.mahadevVolume, e.target.checked); syncAudioUI(); });
+  $('sel-quality').addEventListener('change', e => { profile.setSetting('quality', e.target.value); applyQuality(); });
+  $('btn-reset').onclick = () => show('reset-modal', true);
+  $('btn-reset-cancel').onclick = () => show('reset-modal', false);
+  $('btn-reset-confirm').onclick = () => {
+    profile.resetProgress();
+    show('reset-modal', false);
+    refreshProfileUI();
+    const b = $('btn-reset'); const old = b.textContent;
+    b.textContent = '✅ Progress reset!'; setTimeout(() => b.textContent = old, 2000);
+  };
+}
+
+// ------------------------------------------------------------------ quality
+function isLowEnd() {
+  const ua = navigator.userAgent || '';
+  const smallScreen = Math.min(screen.width, screen.height) < 500;
+  const mem = navigator.deviceMemory || 8;
+  const cores = navigator.hardwareConcurrency || 8;
+  return /Android/i.test(ua) && (smallScreen || mem <= 3 || cores <= 4);
+}
+function applyQuality() {
+  const q = profile.settings.quality;
+  const low = q === 'low' || (q === 'auto' && isLowEnd());
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, low ? 1.6 : 2));
+  const size = low ? 1024 : 2048;
+  if (sun.shadow.mapSize.x !== size) {
+    sun.shadow.mapSize.set(size, size);
+    if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+  }
+  onResize();
+}
+
+// ------------------------------------------------------------------ resize
+function onResize() {
+  const w = container.clientWidth || window.innerWidth;
+  const h = container.clientHeight || window.innerHeight;
+  renderer.setSize(w, h, false);
+  const aspect = w / h;
+  camera.aspect = aspect;
+  camera.fov = aspect < 0.75 ? 74 : aspect < 1.1 ? 66 : aspect < 1.6 ? 58 : 52;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', onResize);
+
+// ------------------------------------------------------------------ animation (procedural)
+function animateGodzilla(dt, worldSpeed) {
+  const g = godzilla;
+  G.animTime += dt * (1.1 + Math.sqrt(Math.max(0, worldSpeed)) * 1.15);
+  const t = G.animTime;
+  const jet = G.effects.jetpack > 0 && state === 'playing';
+  const sliding = isSliding() && state === 'playing' && !jet;
+  const airborne = !G.grounded && state === 'playing' && !jet;
+
+  if (state === 'dying' || state === 'gameover') {
+    g.body.rotation.x = damp(g.body.rotation.x, -1.25, 7, dt);
+    g.body.position.y = damp(g.body.position.y, 0.35, 7, dt);
+    g.armL.rotation.x = damp(g.armL.rotation.x, -0.7, 7, dt);
+    g.armR.rotation.x = damp(g.armR.rotation.x, 0.5, 7, dt);
+    g.legL.rotation.x = damp(g.legL.rotation.x, 0.25, 7, dt);
+    g.legR.rotation.x = damp(g.legR.rotation.x, -0.15, 7, dt);
+    g.head.rotation.x = damp(g.head.rotation.x, 0.5, 7, dt);
+    return;
+  }
+
+  if (jet) {
+    g.body.rotation.x = damp(g.body.rotation.x, 0.18, 8, dt);
+    g.body.position.y = damp(g.body.position.y, 0, 8, dt);
+    g.legL.rotation.x = damp(g.legL.rotation.x, Math.sin(t * 3) * 0.25 + 0.3, 10, dt);
+    g.legR.rotation.x = damp(g.legR.rotation.x, -Math.sin(t * 3) * 0.25 + 0.3, 10, dt);
+    g.armL.rotation.x = damp(g.armL.rotation.x, -0.85, 10, dt); // holding straps
+    g.armR.rotation.x = damp(g.armR.rotation.x, -0.85, 10, dt);
+    g.head.rotation.x = damp(g.head.rotation.x, -0.15, 8, dt);
+    jetpack.flames.forEach((f, i) => { f.scale.y = 0.8 + Math.random() * 0.7; f.scale.x = f.scale.z = 0.85 + Math.random() * 0.3; });
+  } else if (sliding) {
+    g.body.rotation.x = damp(g.body.rotation.x, 0.82, 14, dt);
+    g.body.position.y = damp(g.body.position.y, -0.42, 14, dt);
+    g.legL.rotation.x = damp(g.legL.rotation.x, 1.35, 14, dt);
+    g.legR.rotation.x = damp(g.legR.rotation.x, 1.15, 14, dt);
+    g.armL.rotation.x = damp(g.armL.rotation.x, -0.55, 12, dt);
+    g.armR.rotation.x = damp(g.armR.rotation.x, -0.35, 12, dt);
+    g.head.rotation.x = damp(g.head.rotation.x, -0.55, 12, dt);
+    if (Math.random() < 0.3) burst(G.playerX + rand(-0.3, 0.3), 0.1, 0.7, 0xd9c9a3, 1, 1.2);
+  } else if (airborne) {
+    const rising = G.vy > 0;
+    g.body.rotation.x = damp(g.body.rotation.x, rising ? -0.12 : 0.22, 10, dt);
+    g.body.position.y = damp(g.body.position.y, 0, 10, dt);
+    g.legL.rotation.x = damp(g.legL.rotation.x, 0.75, 10, dt);
+    g.legR.rotation.x = damp(g.legR.rotation.x, -0.45, 10, dt);
+    g.armL.rotation.x = damp(g.armL.rotation.x, -2.2, 10, dt);
+    g.armR.rotation.x = damp(g.armR.rotation.x, -1.7, 10, dt);
+    g.head.rotation.x = damp(g.head.rotation.x, -0.1, 10, dt);
+  } else {
+    // running (also menu treadmill jog at low speed)
+    const amp = state === 'playing' ? 0.85 : 0.5;
+    const s = Math.sin(t * 2);
+    g.body.rotation.x = damp(g.body.rotation.x, 0.14, 10, dt);
+    g.body.position.y = Math.abs(Math.sin(t * 2)) * 0.11;
+    if (G.boardActive && state === 'playing') {
+      g.legL.rotation.x = damp(g.legL.rotation.x, 0.12, 10, dt);
+      g.legR.rotation.x = damp(g.legR.rotation.x, -0.12, 10, dt);
+      g.armL.rotation.x = damp(g.armL.rotation.x, Math.sin(t) * 0.25 - 0.2, 8, dt);
+      g.armR.rotation.x = damp(g.armR.rotation.x, -Math.sin(t) * 0.25 - 0.2, 8, dt);
+    } else {
+      g.legL.rotation.x = s * amp;
+      g.legR.rotation.x = -s * amp;
+      g.armL.rotation.x = -s * amp * 0.8 - 0.15;
+      g.armR.rotation.x = s * amp * 0.8 - 0.15;
+    }
+    g.head.rotation.x = damp(g.head.rotation.x, 0.08 + Math.sin(t * 2) * 0.04, 10, dt);
+  }
+  // lane-change lean + tail sway + head life
+  g.body.rotation.z = damp(g.body.rotation.z, clamp((LANE_X[G.lane] - G.playerX) * 0.16, -0.3, 0.3), 10, dt);
+  g.tailSegs.forEach((seg, i) => { seg.rotation.y = Math.sin(t * 1.6 - i * 0.65) * 0.16; });
+  g.jaw.rotation.x = (G.templeInvincible > 0 || jet) ? 0.18 : 0.04 + Math.max(0, Math.sin(t * 0.9)) * 0.05;
+  // shield bubble pulse / temple aura spin
+  if (shieldBubble.visible) {
+    shieldBubble.userData.rim.rotation.z += dt * 1.4;
+    const sc = 1 + Math.sin(G.time * 5) * 0.03; shieldBubble.scale.set(sc, sc, sc);
+  }
+  if (templeAura.visible) {
+    templeAura.userData.r1.rotation.z += dt * 2.4;
+    templeAura.userData.r2.rotation.z -= dt * 3.1;
+    templeAura.userData.halo.material.opacity = 0.08 + Math.sin(G.time * 6) * 0.035;
+    templeAura.userData.light.intensity = 20 + Math.sin(G.time * 7) * 5;
+  }
+  // hoverboard hover bob
+  if (hoverboardMesh.visible) hoverboardMesh.position.y = 0.16 + Math.sin(G.time * 9) * 0.035;
+}
+
+// ------------------------------------------------------------------ update loop
+function updatePlaying(dt) {
+  // timers
+  const eff = Object.keys(G.effects);
+  for (const k of eff) {
+    if (G.effects[k] > 0) {
+      G.effects[k] -= dt;
+      if (G.effects[k] <= 0) {
+        G.effects[k] = 0;
+        if (k === 'jetpack') { jetpack.group.visible = false; toast('🚀 Jetpack landed!', 1200); }
+        if (k === 'shield') { shieldBubble.visible = false; toast('🛡️ Shield faded', 1200); }
+        if (k === 'magnet') toast('🧲 Magnet off', 1000);
+        if (k === 'sneakers') toast('👟 Super Jump ended', 1000);
+        if (k === 'multiplier') toast('✖️2 ended', 1000);
+      }
+    }
+  }
+  if (G.graceTimer > 0) G.graceTimer -= dt;
+  if (G.slideTimer > 0) G.slideTimer -= dt;
+  if (G.boardActive) {
+    G.boardTimer -= dt;
+    if (G.boardTimer <= 0) {
+      G.boardActive = false; hoverboardMesh.visible = false;
+      toast('🛹 Hoverboard expired', 1400);
+    }
+  }
+  if (G.templeInvincible > 0) {
+    G.templeInvincible -= dt;
+    const remain = Math.max(0, G.templeInvincible);
+    $('temple-bar-fill').style.width = (remain / 10 * 100) + '%';
+    $('temple-time').textContent = remain.toFixed(1) + 's';
+    if (G.templeInvincible <= 0) { stopTempleEvent(true); toast('🔱 Blessing ended — take care!', 1600); }
+  }
+
+  // speed + distance + score
+  G.speed = Math.min(MAX_SPEED, G.speed + dt * 0.16);
+  const sp = effSpeed();
+  G.distance += sp * dt;
+  const mult = G.effects.multiplier > 0 ? 2 : 1;
+  G.score += sp * dt * mult;
+
+  // lane movement
+  const targetX = LANE_X[G.lane];
+  G.playerX = damp(G.playerX, targetX, 11, dt);
+
+  // vertical physics / jetpack
+  const jet = G.effects.jetpack > 0;
+  if (jet) {
+    G.playerY = damp(G.playerY, 5.7 + Math.sin(G.time * 2.2) * 0.22, 3.2, dt);
+    G.vy = 0; G.grounded = false;
+  } else if (!G.grounded) {
+    G.vy -= 26 * dt;
+    G.playerY += G.vy * dt;
+    if (G.playerY <= 0) {
+      G.playerY = 0; G.vy = 0; G.grounded = true;
+      burst(G.playerX, 0.12, 0.2, 0xd9c9a3, 4, 1.4);
+      if (G.slideTimer > 0) { /* slide continues on landing */ }
+    }
+  }
+  godzilla.group.position.set(G.playerX, G.playerY, 0);
+
+  // spawning by distance
+  if (G.distance >= G.nextObstacleAt) spawnRow();
+  if (G.distance >= G.nextCoinAt) {
+    const arc = Math.random() < 0.25;
+    spawnCoinLine(Math.floor(rand(0, 3)), SPAWN_Z, Math.floor(rand(5, 9)), 0.95, arc);
+    G.nextCoinAt = G.distance + rand(14, 26);
+  }
+  if (G.distance >= G.nextPowerAt) {
+    const freeLanes = [0, 1, 2].filter(l => !obstacles.some(o => o.lane === l && o.mesh.position.z < -110 && !o.smashed));
+    spawnPowerup(freeLanes.length ? pick(freeLanes) : 1, SPAWN_Z - 4);
+    G.nextPowerAt = G.distance + rand(230, 400);
+  }
+  if (jet && G.distance >= G.nextSkyCoinAt) {
+    spawnCoinLine(G.lane, SPAWN_Z, 7, 6.55);
+    G.nextSkyCoinAt = G.distance + 16;
+  }
+
+  // temple scheduling: geometry appears ahead; event fires exactly as player reaches it
+  if (!G.templeActive && G.distance >= G.nextTempleAt - 112) {
+    G.templeActive = true; G.templeTriggeredHere = false;
+    temple.visible = true;
+    temple.position.set(0, 0, SPAWN_Z - 6);
+  }
+  if (G.templeActive) {
+    temple.position.z += sp * dt;
+    if (!G.templeTriggeredHere && temple.position.z >= -2) {
+      G.templeTriggeredHere = true;
+      if (!G.templeTriggeredThisRun) triggerTempleEvent();
+    }
+    if (temple.position.z > 38) {
+      G.templeActive = false; temple.visible = false;
+      G.nextTempleAt += TEMPLE_REPEAT_EVERY;
+    }
+  }
+
+  environment.update(dt, sp, G.templeActive ? temple.position.z : null);
+
+  // obstacles
+  for (let i = obstacles.length - 1; i >= 0; i--) {
+    const o = obstacles[i];
+    o.mesh.position.z += (sp + o.extra) * dt;
+    if (o.smashed) {
+      o.smashT += dt;
+      const dir = o.mesh.position.x >= G.playerX ? 1 : -1;
+      o.mesh.position.x += dir * dt * 7;
+      o.mesh.position.y = Math.abs(Math.sin(o.smashT * 7)) * 0.8 * Math.max(0, 1 - o.smashT);
+      o.mesh.rotation.z += dt * 5 * dir;
+      o.mesh.rotation.x -= dt * 2.5;
+      if (o.smashT > 0.85) o.mesh.position.y = -3;
+    } else {
+      checkObstacleCollision(o);
+      if (state !== 'playing') break;
+    }
+    if (o.mesh.position.z > 16) {
+      if (o.kind === 'low') lowPool.release(o.mesh);
+      else if (o.kind === 'overhead') overPool.release(o.mesh);
+      else vehiclePools[o.kind].release(o.mesh);
+      obstacles.splice(i, 1);
+    }
+  }
+  if (state !== 'playing') return;
+
+  // coins
+  const magnet = G.effects.magnet > 0;
+  for (let i = coins.length - 1; i >= 0; i--) {
+    const c = coins[i];
+    c.mesh.position.z += sp * dt;
+    c.mesh.rotation.y += dt * 4.2;
+    if (magnet && c.mesh.position.z > -10 && c.mesh.position.z < 2 && Math.abs(c.mesh.position.y - (G.playerY + 1.1)) < 4) {
+      c.mesh.position.x = damp(c.mesh.position.x, G.playerX, 9, dt);
+      c.mesh.position.y = damp(c.mesh.position.y, G.playerY + 1.1, 9, dt);
+    }
+    const nearZ = c.mesh.position.z > -0.8 && c.mesh.position.z < 0.9;
+    const nearX = Math.abs(c.mesh.position.x - G.playerX) < 0.92;
+    const nearY = Math.abs(c.mesh.position.y - (G.playerY + 1.1)) < 1.35;
+    if (nearZ && nearX && nearY) {
+      const val = G.effects.multiplier > 0 ? 2 : 1;
+      G.coinsRun += val; G.score += 10 * val;
+      G.coinPop = 1;
+      burst(c.mesh.position.x, c.mesh.position.y, 0, 0xffd23e, 3, 1.6);
+      coinPool.release(c.mesh); coins.splice(i, 1);
+      continue;
+    }
+    if (c.mesh.position.z > 14) { coinPool.release(c.mesh); coins.splice(i, 1); }
+  }
+
+  // power-ups
+  for (let i = powerups.length - 1; i >= 0; i--) {
+    const p = powerups[i];
+    p.mesh.position.z += sp * dt;
+    p.mesh.position.y = 1.25 + Math.sin(G.time * 3 + p.phase) * 0.14;
+    p.mesh.rotation.y = Math.sin(G.time * 1.8 + p.phase) * 0.35;
+    if (p.mesh.userData.halo) { p.mesh.userData.halo.rotation.z += dt * 2; }
+    const nearZ = p.mesh.position.z > -0.9 && p.mesh.position.z < 1.0;
+    const nearX = Math.abs(p.mesh.position.x - G.playerX) < 1.05;
+    const nearY = Math.abs(p.mesh.position.y - (G.playerY + 1.1)) < 1.6;
+    if (nearZ && nearX && nearY) {
+      collectPowerup(p);
+      powerPools[p.type].release(p.mesh); powerups.splice(i, 1);
+      continue;
+    }
+    if (p.mesh.position.z > 14) { powerPools[p.type].release(p.mesh); powerups.splice(i, 1); }
+  }
+
+  // live checkpoint: progress survives a refresh / Home / restart mid-run
+  G.checkpointTimer -= dt;
+  if (G.checkpointTimer <= 0) { G.checkpointTimer = 1.5; checkpointLive(); }
+
+  // HUD numbers
+  $('hud-score').textContent = fmt(G.score);
+  $('hud-distance').textContent = fmt(G.distance) + ' m';
+  $('hud-coins').textContent = fmt(G.coinsRun);
+  syncChips(dt);
+}
+
+function updateCamera(dt) {
+  let tx, ty, tz, lx, ly, lz;
+  if (state === 'menu' || state === 'loading') {
+    const a = Math.sin(G.time * 0.22) * 0.65;
+    tx = Math.sin(a) * 5.2; ty = 2.1 + Math.sin(G.time * 0.4) * 0.25; tz = Math.cos(a) * -5.4 - 0.5;
+    lx = 0; ly = 1.35; lz = 0;
+  } else if (state === 'dying' || state === 'gameover') {
+    tx = G.playerX * 0.5; ty = 4.2; tz = 7.4; lx = G.playerX; ly = 0.9; lz = -3;
+  } else {
+    const jet = G.effects.jetpack > 0;
+    tx = G.playerX * 0.55;
+    ty = jet ? 8.6 : 4.85 + G.playerY * 0.32;
+    tz = jet ? 9.4 : 7.3;
+    lx = G.playerX * 0.82; ly = (jet ? 6.4 : 1.55 + G.playerY * 0.65); lz = -9;
+  }
+  const k = state === 'menu' ? 2.2 : 5.2;
+  camera.position.x = damp(camera.position.x, tx, k, dt);
+  camera.position.y = damp(camera.position.y, ty, k, dt);
+  camera.position.z = damp(camera.position.z, tz, k, dt);
+  // tiny idle sway + crash shake
+  let sx = 0, sy = 0;
+  if (state === 'playing') { sx = Math.sin(G.time * 0.9) * 0.06; sy = Math.cos(G.time * 1.3) * 0.04; }
+  if (G.shake > 0.01) {
+    sx += rand(-1, 1) * G.shake * 0.35; sy += rand(-1, 1) * G.shake * 0.3;
+    G.shake = Math.max(0, G.shake - dt * 1.6);
+  }
+  camera.lookAt(lx + sx, ly + sy, lz);
+}
+
+// ------------------------------------------------------------------ main loop
+let lastNow = performance.now();
+function animate(now) {
+  requestAnimationFrame(animate);
+  let dt = Math.min(0.05, (now - lastNow) / 1000);
+  lastNow = now;
+  if (state === 'paused') { renderer.render(scene, camera); return; }
+  G.time += dt;
+
+  if (state === 'playing') {
+    updatePlaying(dt);
+  } else if (state === 'dying') {
+    G.dieTimer -= dt;
+    const sp = effSpeed() * 0.25;
+    environment.update(dt, sp, G.templeActive ? temple.position.z : null);
+    if (G.templeActive) temple.position.z += sp * dt;
+  } else if (state === 'menu' || state === 'loading') {
+    environment.update(dt, 2.6, null);
+    environment.arch.visible = false; // the arch passes overhead at run start, not through the menu camera
+    godzilla.group.position.set(0, 0, 0);
+  } else if (state === 'gameover') {
+    // frozen scene behind panel (GODZILLA posed on the road)
+  }
+
+  const worldSpeed = state === 'playing' ? effSpeed() : (state === 'dying' ? effSpeed() * 0.25 : 2.6);
+  if (state !== 'gameover') animateGodzilla(dt, worldSpeed);
+  updateParticles(dt);
+  if (state === 'playing') syncChips(dt);
+  updateCamera(dt);
+  renderer.render(scene, camera);
+}
+
+// ------------------------------------------------------------------ boot
+async function boot() {
+  const setLoad = (pct, txt) => { $('load-fill').style.width = pct + '%'; if (txt) $('load-text').textContent = txt; };
+  wireUI();
+  applyQuality();
+  onResize();
+  setLoad(25, 'Waking up Godzilla…');
+  await raf();
+  audio.init().catch(() => {}); // probes local mp3s, then YouTube embed, then synth fallback
+  setLoad(55, 'Building Areraj main road…');
+  await raf();
+  environment.reset();
+  setLoad(80, 'Placing Someshwarnath Mandir…');
+  await raf();
+  resetRun();
+  setLoad(100, 'Ready!');
+  refreshProfileUI();
+  await raf();
+  state = 'menu';
+  show('loading', false);
+  show('menu', true);
+  requestAnimationFrame(animate);
+  // debug/testing handle (no cheat features exposed in UI)
+  window.__ARERAJ__ = { get state() { return state; }, G, profile, audio, startRun, activateBoard, triggerTempleEvent, doJump, doSlide, moveLane, temple, obstacles, coins, powerups };
+}
+boot().catch(err => {
+  console.error(err);
+  $('load-text').textContent = '⚠️ Failed to load: ' + err.message + ' — please reload.';
+});

@@ -1,1 +1,87 @@
-# thearerajrunner
+# ARERAJ RUNNER 🦖
+
+**A complete, playable 3D endless runner** — Godzilla sprinting down the real Areraj main road in Motihari, Bihar, dodging Indian traffic, collecting coins, and receiving Mahadev's blessing at the **Someshwarnath Mandir**.
+
+- **Start:** 26.551044, 84.641535 (Areraj) · **Landmark:** Someshwarnath Mahadev Mandir & its pond
+- **Platforms:** Android Chrome first (portrait, swipe), PC browsers too (keyboard)
+- **Stack:** HTML + CSS + JavaScript + **Three.js** (vendored in `lib/` — no CDN, no build step)
+- **Hosting:** GitHub + **Cloudflare Pages** (static, deploy-ready)
+
+> Endless Run only. No levels, no missions, no story mode. Godzilla is the only playable character (two locked “COMING SOON” cards only). **No motorcycles/bikes anywhere.**
+
+## ▶ Play locally
+
+Any static server works (module imports need `http(s)://`, not `file://`):
+
+```bash
+python3 -m http.server 8000
+# then open http://localhost:8000
+```
+
+## ☁️ Deploy on Cloudflare Pages
+
+1. Push this repo to GitHub.
+2. Cloudflare dashboard → **Workers & Pages → Create → Pages → Connect to Git →** select `thearerajrunner`.
+3. Build settings: **Build command:** *(leave empty)* · **Build output directory:** `/`
+4. Deploy. `index.html` at the root is served automatically; Three.js is vendored, so there are no dependencies to install and nothing to build.
+
+## 🎮 Controls
+
+| Action | Mobile | PC |
+|---|---|---|
+| Move lane | Swipe ◀ ▶ | ← → / A D |
+| Jump | Swipe ▲ | ↑ / W / Space |
+| Slide | Swipe ▼ | ↓ / S |
+| Hoverboard | BOARD button / double-tap | H |
+| Pause | ⏸️ button | P / Esc |
+| Mute music | 🔊 button | M |
+
+## ✨ What's in the game
+
+- **Godzilla** — original procedural 3D model: run/jump/slide/crash/jetpack animations, dorsal plates, swaying tail, lane-change lean.
+- **Real Areraj**: start arch with the supplied coordinates, market shops with Hindi/English boards (चाय, मिठाई, किराना, HOTEL ARERAJ…), plaster houses, direction boards (Motihari 28 km, Bettiah…), trees and poles. See [`MAP_NOTES.md`](MAP_NOTES.md) for exactly what is verified vs. reconstructed.
+- **Someshwarnath Mandir event**: pink temple + golden domes + pond with ghats on the right, modelled from the owner's photos. On reaching it: **Har Har Mahadev audio plays, golden aura + banner, and exactly 10 seconds of invincibility** (smash through traffic), once per run.
+- **Traffic obstacles**: cars, buses, trucks, **Mahindra Bolero**, **Mahindra Scorpio** (stationary + oncoming), plus jump-over striped barriers and slide-under overhead banners. A free lane is always left open.
+- **Hoverboard**: start with 1 (max 2), 20-second duration, one free crash, break/expire feedback, purple board pickups.
+- **Power-ups (only the five specified)**: 🚀 Jetpack (5 s, sky coins) · 🧲 Coin Magnet (9 s) · 🛡️ Shield (15 s / one hit) · 👟 Super Jump (9 s) · ✖️2 Coin Multiplier (12 s) — each with HUD countdown chips.
+- **Guest player**: auto-generated **Guest ID** (shown in menu/settings/game-over), coins / best score / total distance / settings auto-saved in `localStorage`, restored after refresh, **Reset Progress** with confirmation. No login/signup/password/Google sign-in. Progress lives only on this browser/device — clearing data or switching device can lose it (stated in-game). No cross-device sync is promised.
+
+## 🎵 Audio (owner-supplied references)
+
+| Track | Reference | Behaviour |
+|---|---|---|
+| Background music | https://youtu.be/PJpA7YoGBlc | Loops during gameplay; independent volume slider + mute, saved |
+| Mahadev special | https://youtu.be/QACrHYlxB3A | Plays at the Mandir event (the supplied clip is 5 s, so it loops across the 10 s blessing), BGM ducks then resumes; independent volume + mute + preview |
+
+**How it's wired (no downloading/ripping of YouTube audio):**
+1. If the owner places authorized files at **`audio/bgm.mp3`** / **`audio/mahadev.mp3`**, those play (see `audio/README.txt`).
+2. Otherwise the game streams the **exact supplied videos through YouTube's official embed player** (subject to the uploader's embed settings).
+3. If neither is available (offline/blocked), a clearly-labelled **synthesized placeholder** plays so the game is never silent. The current in-game audio source line always tells the player which of the three is active.
+
+⚠️ The BGM reference is a third-party upload of a game theme. The embed player is YouTube's own playback path; for a public commercial release, replace it with a recording you have rights to (drop it in `audio/`) — the Game Director should confirm rights for any track used.
+
+## 🗂️ Project structure
+
+```
+index.html          UI screens: loading, menu, HUD, pause, game over, settings, how-to, about, reset
+style.css           Mobile-first styling (portrait 9:16, safe areas)
+src/main.js         Game loop, physics, spawning, collisions, temple event, input, camera
+src/models.js       Godzilla, vehicles, barriers, coins, power-ups, hoverboard, Mandir (all procedural)
+src/environment.js  Recycling Areraj road segments, shops/houses, start arch, clouds
+src/audioManager.js Local-file → YouTube embed → synth-placeholder audio, volumes, ducking
+src/profile.js      Guest ID + localStorage save/load/reset
+lib/three.module.min.js  Three.js r160 (vendored, MIT — see lib/THREE-LICENSE.txt)
+audio/              Optional owner-supplied mp3 overrides (see audio/README.txt)
+MAP_NOTES.md        Map honesty sheet: verified references vs. missing GIS data
+```
+
+## 🔊 Volumes & saves
+Music and Mahadev volumes (and mutes) persist in the guest profile. Quality setting: Auto / High / Low — Auto caps resolution & shadows on low-end Android.
+
+## 🧪 Testing (actually run during development)
+- ✅ Syntax-checked all JS modules; cross-checked every DOM id used in JS exists in `index.html`.
+- ✅ Node logic tests: Guest ID format, coin/score/distance banking, persistence across a simulated reload, settings persistence, reset-keeps-ID.
+- ✅ Executed every model builder headlessly with real Three.js: Godzilla, car/bus/truck/Bolero/Scorpio, barriers, coin, all six power-up/board models, the Mandir (122 meshes, pond on the right), and the full environment (update/recycle/reset cycles).
+- ✅ Full-game runtime simulation (jsdom + stubbed renderer, autopilot player): boot→menu→PLAY, distance/speed, lane change, jump/land, slide, hoverboard activation, pause/resume, **temple event fires with invincibility = 10.0 s and expires correctly**, banner shown, Mahadev audio state stops, mid-run checkpoint saving to localStorage, collision → GAME OVER panel, run banked exactly once.
+- ✅ Served locally: all assets return HTTP 200; missing `audio/*.mp3` correctly 404s into the embed/synth fallback.
+- ⚠️ Not exercisable in the dev sandbox (outbound hosts restricted): real-device WebGL rendering/performance and the live YouTube embed playback — please confirm those in the preview on your phone. The audio source line in Settings always shows which backend is active (local file / YouTube embed / synth placeholder).

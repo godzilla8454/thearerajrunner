@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0e2a22">
+<meta name="description" content="ARERAJ RUNNER — a 3D endless runner. Godzilla runs the real Areraj main road in Motihari, Bihar, past the Someshwarnath Mahadev Mandir and its pond.">
+<title>ARERAJ RUNNER 🦖 — Godzilla in Areraj</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🦖</text></svg>">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": { "three": "./lib/three.module.min.js" } }
+</script>
+</head>
+<body>
+<div id="app">
+  <div id="scene-container" aria-label="ARERAJ RUNNER game scene"></div>
+  <div id="gold-flash"></div>
+
+  <!-- ============ HUD ============ -->
+  <div id="hud" class="hidden">
+    <div class="hud-top">
+      <div class="hud-left">
+        <div class="hud-score" id="hud-score">0</div>
+        <div class="hud-dist" id="hud-distance">0 m</div>
+      </div>
+      <div class="hud-right">
+        <div class="hud-coins"><span class="coin-icon">🪙</span><span id="hud-coins">0</span></div>
+        <button id="btn-mute-hud" class="icon-btn" aria-label="Toggle background music">🔊</button>
+        <button id="btn-pause" class="icon-btn" aria-label="Pause game">⏸️</button>
+      </div>
+    </div>
+
+    <div id="power-chips"></div>
+
+    <div id="temple-banner" class="hidden">
+      <div class="temple-title">ॐ श्री सोमेश्वरनाथ महादेव <span>ARERAJ</span></div>
+      <div class="temple-sub">🔱 MAHADEV'S BLESSING — GODZILLA IS INVINCIBLE!</div>
+      <div class="temple-bar"><div id="temple-bar-fill"></div></div>
+      <div class="temple-time" id="temple-time">10.0s</div>
+    </div>
+
+    <div id="announce" class="hidden"></div>
+    <div id="toast"></div>
+
+    <button id="btn-board" aria-label="Activate hoverboard">
+      <span class="board-emoji">🛹</span>
+      <span class="board-label">BOARD</span>
+      <span class="board-count" id="board-count">1</span>
+      <span class="board-bar"><span id="board-bar-fill"></span></span>
+    </button>
+    <div id="hint">⬅ ➡ move &nbsp;•&nbsp; ⬆ jump &nbsp;•&nbsp; ⬇ slide &nbsp;•&nbsp; swipe on mobile</div>
+  </div>
+
+  <!-- ============ LOADING ============ -->
+  <div id="loading" class="overlay">
+    <div class="load-box">
+      <div class="load-dino">🦖</div>
+      <h1>ARERAJ RUNNER</h1>
+      <p class="load-sub">मोतिहारी, बिहार • Motihari, Bihar</p>
+      <div class="load-track"><div id="load-fill"></div></div>
+      <p id="load-text">Loading Areraj…</p>
+    </div>
+  </div>
+
+  <!-- ============ START MENU ============ -->
+  <div id="menu" class="overlay hidden">
+    <div class="menu-panel">
+      <div class="title-wrap">
+        <div class="title-dino">🦖</div>
+        <h1 class="game-title">ARERAJ<br><span>RUNNER</span></h1>
+        <p class="tagline">Godzilla runs the <b>real Areraj main road</b> —<br>past the Someshwarnath Mandir pond! 🔱</p>
+      </div>
+
+      <div class="char-row">
+        <div class="char-card playable">
+          <div class="char-face">🦖</div>
+          <div class="char-name">GODZILLA</div>
+          <div class="char-tag">▶ PLAYABLE</div>
+        </div>
+        <div class="char-card locked">
+          <div class="char-face">❓</div>
+          <div class="char-name">???</div>
+          <div class="char-tag">COMING SOON</div>
+        </div>
+        <div class="char-card locked">
+          <div class="char-face">❓</div>
+          <div class="char-name">???</div>
+          <div class="char-tag">COMING SOON</div>
+        </div>
+      </div>
+
+      <div class="stat-chips">
+        <div class="stat-chip">🏆 BEST<br><b id="menu-best">0</b></div>
+        <div class="stat-chip">🪙 COINS<br><b id="menu-coins">0</b></div>
+        <div class="stat-chip">🛣️ DISTANCE<br><b id="menu-distance">0 m</b></div>
+      </div>
+      <div class="guest-chip">👤 Guest Player&nbsp; <b id="menu-guest-id">ARJ-····</b></div>
+
+      <button id="btn-play" class="btn btn-gold btn-big">▶ RUN!</button>
+      <div class="menu-btns">
+        <button id="btn-howto" class="btn btn-ghost">❓ How to Play</button>
+        <button id="btn-settings-menu" class="btn btn-ghost">⚙️ Settings</button>
+        <button id="btn-about" class="btn btn-ghost">🗺️ About Areraj</button>
+      </div>
+      <p class="audio-note" id="audio-source-menu">🎵 Audio: starting…</p>
+      <p class="save-note">💾 Progress auto-saves on this browser/device (Guest ID above).<br>Clearing browser data or switching device can lose it — no login, ever.</p>
+    </div>
+  </div>
+
+  <!-- ============ PAUSE ============ -->
+  <div id="pause-menu" class="overlay hidden">
+    <div class="panel">
+      <h2>⏸️ PAUSED</h2>
+      <p class="panel-sub">Score <b id="pause-score">0</b> • <span id="pause-distance">0 m</span></p>
+      <button id="btn-resume" class="btn btn-gold">▶ Resume</button>
+      <button id="btn-restart-pause" class="btn btn-green">🔄 Restart Run</button>
+      <button id="btn-settings-pause" class="btn btn-ghost">⚙️ Settings</button>
+      <button id="btn-home-pause" class="btn btn-ghost">🏠 Home</button>
+    </div>
+  </div>
+
+  <!-- ============ GAME OVER ============ -->
+  <div id="gameover" class="overlay hidden">
+    <div class="panel">
+      <div class="go-dino">🦖💥</div>
+      <h2>GAME OVER</h2>
+      <div id="new-best" class="new-best hidden">🎉 NEW BEST!</div>
+      <div class="go-score" id="go-score">0</div>
+      <div class="go-rows">
+        <div><span>🛣️ Distance</span><b id="go-distance">0 m</b></div>
+        <div><span>🪙 Coins this run</span><b id="go-coins-run">0</b></div>
+        <div><span>🏆 Best score</span><b id="go-best">0</b></div>
+        <div><span>🪙 Total coins banked</span><b id="go-coins-total">0</b></div>
+      </div>
+      <div class="guest-chip small">👤 Guest <b id="go-guest-id">—</b></div>
+      <button id="btn-restart-go" class="btn btn-gold btn-big">🔄 RUN AGAIN</button>
+      <button id="btn-home-go" class="btn btn-ghost">🏠 Home</button>
+    </div>
+  </div>
+
+  <!-- ============ SETTINGS ============ -->
+  <div id="settings-modal" class="overlay hidden">
+    <div class="panel panel-scroll">
+      <h2>⚙️ SETTINGS</h2>
+
+      <div class="set-block">
+        <div class="set-head"><span>🎵 Background Music</span><b id="bgm-vol-label">70%</b></div>
+        <input type="range" id="rng-bgm" min="0" max="100" value="70">
+        <label class="check-row"><input type="checkbox" id="chk-bgm-mute"> 🔇 Mute music</label>
+        <p class="mini-note">Owner's reference: <a href="https://youtu.be/PJpA7YoGBlc" target="_blank" rel="noopener">youtu.be/PJpA7YoGBlc</a></p>
+      </div>
+
+      <div class="set-block">
+        <div class="set-head"><span>🔱 Mahadev Special Audio</span><b id="mah-vol-label">85%</b></div>
+        <input type="range" id="rng-mah" min="0" max="100" value="85">
+        <label class="check-row"><input type="checkbox" id="chk-mah-mute"> 🔇 Mute special audio</label>
+        <button id="btn-preview-mah" class="btn btn-saffron btn-small">🔔 Preview Mahadev Audio</button>
+        <p class="mini-note">Plays at the Someshwarnath Mandir event. Owner's reference: <a href="https://youtu.be/QACrHYlxB3A" target="_blank" rel="noopener">youtu.be/QACrHYlxB3A</a></p>
+      </div>
+
+      <div class="set-block">
+        <div class="set-head"><span>✨ Graphics Quality</span></div>
+        <select id="sel-quality">
+          <option value="auto">Auto (best for your device)</option>
+          <option value="high">High</option>
+          <option value="low">Low (fastest)</option>
+        </select>
+      </div>
+
+      <div class="set-block guest-box">
+        <div class="set-head"><span>👤 Guest Player</span></div>
+        <div class="guest-id-big" id="settings-guest-id">—</div>
+        <p class="mini-note">Auto-created on first launch — no login or password.<br>
+        🏆 Best: <b id="settings-best">0</b> • 🪙 Coins: <b id="settings-coins">0</b> • 🛣️ <b id="settings-distance">0 m</b></p>
+        <p class="mini-note">Saved in this browser only (localStorage). Clearing browser data or switching device/browser can lose progress. No cross-device sync.</p>
+        <button id="btn-reset" class="btn btn-danger btn-small">🗑️ Reset Progress</button>
+      </div>
+
+      <p class="audio-note" id="audio-source-settings">🎵 Audio: …</p>
+      <button id="btn-settings-close" class="btn btn-gold">Done</button>
+    </div>
+  </div>
+
+  <!-- ============ HOW TO PLAY ============ -->
+  <div id="howto-modal" class="overlay hidden">
+    <div class="panel panel-scroll">
+      <h2>❓ HOW TO PLAY</h2>
+      <h3>🦖 You are GODZILLA — the only playable character!</h3>
+      <p>Run forward through <b>real Areraj</b>. Dodge Indian traffic, grab coins, and survive as long as you can. No levels, no missions — just run!</p>
+      <div class="howto-grid">
+        <div><b>⬅ ➡ / A D</b><span>Switch lane<br>(or swipe ◀ ▶)</span></div>
+        <div><b>⬆ / W / SPACE</b><span>Jump<br>(or swipe ▲)</span></div>
+        <div><b>⬇ / S</b><span>Slide under banners<br>(or swipe ▼)</span></div>
+        <div><b>H / BOARDS btn</b><span>Hoverboard 🛹<br>(double-tap works too)</span></div>
+        <div><b>P / ESC</b><span>Pause</span></div>
+        <div><b>M</b><span>Mute music</span></div>
+      </div>
+      <h3>🚗 Dodge</h3>
+      <p>Cars, buses, trucks, Mahindra Bolero &amp; Scorpio are on the road — <b>no bikes</b>, promise! Jump over striped barriers, slide under overhead banners.</p>
+      <h3>⭐ Power-ups</h3>
+      <ul class="pu-list">
+        <li>🚀 <b>Jetpack</b> — fly &amp; grab sky coins</li>
+        <li>🧲 <b>Coin Magnet</b> — coins fly to you</li>
+        <li>🛡️ <b>Shield</b> — survives one crash</li>
+        <li>👟 <b>Super Jump</b> — higher leaps</li>
+        <li>✖️2 <b>Coin Multiplier</b> — double score</li>
+        <li>🛹 <b>Hoverboard</b> — one free crash + bends time for 20s*</li>
+      </ul>
+      <h3>🔱 Someshwarnath Mandir Event</h3>
+      <p>Keep running past the shops — the pink <b>Someshwarnath Mahadev Mandir</b> with its golden domes and pond appears on your right. The moment you reach it, Mahadev's blessing makes Godzilla <b>invincible for exactly 10 seconds</b> while the Har Har Mahadev audio plays. Smash through anything!</p>
+      <p class="mini-note">*Hoverboard protects from one hit, then breaks. It also expires after 20 seconds.</p>
+      <button id="btn-howto-close" class="btn btn-gold">Got it! ▶</button>
+    </div>
+  </div>
+
+  <!-- ============ ABOUT ARERAJ ============ -->
+  <div id="about-modal" class="overlay hidden">
+    <div class="panel panel-scroll">
+      <h2>🗺️ ABOUT ARERAJ</h2>
+      <p>This game starts at the real Areraj starting point the owner supplied:</p>
+      <p class="coord">📍 26.551044° N, 84.641535° E<br>
+      <a href="https://maps.app.goo.gl/yU3skfxdzSVFpUuL6" target="_blank" rel="noopener">Open starting point in Google Maps ↗</a></p>
+      <h3>🔱 Someshwarnath Mandir</h3>
+      <p>The famous Shiva temple of Areraj — pink walls, golden domes and the temple pond (<i>sarovar</i>) with ghat steps, modelled from the owner's photos of the real mandir. The temple is ~55 ft high, believed ~2,000 years old, home to a self-appeared Panchmukhi Shivalinga, and draws lakhs of pilgrims during Shrawani Mela &amp; Mahashivratri. Areraj is ~28–30 km south-west of Motihari in East Champaran, Bihar.<br>
+      <a href="https://maps.app.goo.gl/cBq3ryvgUhLNB62S9" target="_blank" rel="noopener">Open temple in Google Maps ↗</a></p>
+      <h3>🏪 The road in-game</h3>
+      <p>Market shops (tea stalls, sweet shops, kirana, dharamshala-style boards), plaster houses, trees and power poles recreate the feel of Areraj's main road and temple approach. Street signboards show real directions — Motihari 28 km, Bettiah, and the mandir.</p>
+      <h3>ℹ️ Honest map note</h3>
+      <p>Exact building-by-building GIS/survey data for Areraj's streets was <b>not available</b> to the developer, so the run is a faithful <i>straightened main-road + temple approach</i> that loops seamlessly for endless play — it is <b>not</b> a turn-by-turn replica of every Areraj lane. Beyond the mandir section, repeating Areraj-style blocks keep the endless run going without pretending to be a specific mapped street. Full details in <b>MAP_NOTES.md</b> in the project.</p>
+      <button id="btn-about-close" class="btn btn-gold">Close</button>
+    </div>
+  </div>
+
+  <!-- ============ RESET CONFIRM ============ -->
+  <div id="reset-modal" class="overlay hidden">
+    <div class="panel panel-small">
+      <h2>🗑️ Reset Progress?</h2>
+      <p>This erases your banked coins, best score and total distance on this device. Your Guest ID and volume settings stay. This cannot be undone.</p>
+      <button id="btn-reset-confirm" class="btn btn-danger">Yes, reset everything</button>
+      <button id="btn-reset-cancel" class="btn btn-ghost">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
