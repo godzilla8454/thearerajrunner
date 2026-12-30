@@ -31,6 +31,7 @@ const DEFAULTS = () => ({
     mahadevVolume: 85,   // 0-100
     mahadevMuted: false,
     quality: 'auto',     // auto | high | medium | low
+    perfPanel: false,   // developer FPS/draw-call monitor
   },
 });
 

@@ -106,7 +106,7 @@ const MATS = {
 // Perf: geometries/materials for repeated segment parts are built once and
 // shared by every recycled segment (unit sphere scaled per use).
 const GEO_ENV = {
-  unitSphere: new THREE.SphereGeometry(1, 12, 9),
+  unitSphere: new THREE.SphereGeometry(1, 10, 7), // lean smooth sphere for leaves/clouds/clutter
   trunk: new THREE.CylinderGeometry(0.13, 0.2, 2.2, 8),
   elecPole: new THREE.CylinderGeometry(0.07, 0.09, 6.4, 8),
   poleCross: new THREE.BoxGeometry(0.08, 0.12, 1.7),
@@ -158,22 +158,40 @@ function addBuilding(group, rand, side, z) {
   }
   return true;
 }
+// Per-segment instancing collector: while buildSegment runs, addTree/addPole
+// record transforms instead of creating meshes; buildSegment then emits ONE
+// InstancedMesh per part type (1 draw call each instead of ~17 meshes).
+let _segFx = null;
+const _fxDummy = new THREE.Object3D();
+function _instancedInto(parent, geo, mat, list, place, castShadow) {
+  if (!list.length) return;
+  const inst = new THREE.InstancedMesh(geo, mat, list.length);
+  list.forEach((t, i) => { place(t); _fxDummy.updateMatrix(); inst.setMatrixAt(i, _fxDummy.matrix); });
+  inst.instanceMatrix.needsUpdate = true;
+  if (inst.computeBoundingSphere) inst.computeBoundingSphere(); // correct frustum culling for instances
+  inst.castShadow = castShadow;
+  parent.add(inst);
+}
 function addTree(group, rand, side, z) {
   const x = side * (7.4 + rand() * 1.2);
-  const trunk = new THREE.Mesh(GEO_ENV.trunk, MATS.trunk);
-  trunk.position.set(x, 1.1, z); trunk.castShadow = true; group.add(trunk);
-  // ragged crown: several uneven clumps so the outline is never a clean ball
   const crownScale = 0.85 + rand() * 0.45;
+  if (_segFx) _segFx.trunks.push([x, z]);
+  else { const trunk = new THREE.Mesh(GEO_ENV.trunk, MATS.trunk); trunk.position.set(x, 1.1, z); trunk.castShadow = true; group.add(trunk); }
+  // ragged crown: several uneven clumps so the outline is never a clean ball
   [[0, 3.15, 0, 1.35], [0.9, 2.6, 0.5, 0.95], [-0.75, 2.75, -0.45, 1.0], [0.25, 3.85, -0.2, 0.85], [-0.4, 2.35, 0.65, 0.7]].forEach(([ox, oy, oz, r], ci) => {
-    const s = new THREE.Mesh(GEO_ENV.unitSphere, (ci + (rand() > 0.5 ? 1 : 0)) % 2 ? MATS.leafA : MATS.leafB);
+    const matA = (ci + (rand() > 0.5 ? 1 : 0)) % 2 === 1;
     const rr = r * crownScale * (0.9 + rand() * 0.25);
-    s.scale.set(rr * (0.9 + rand() * 0.3), rr * (0.75 + rand() * 0.3), rr * (0.9 + rand() * 0.3));
-    s.position.set(x + ox * side * crownScale + (rand() - 0.5) * 0.3, oy * crownScale + (rand() - 0.5) * 0.3, z + oz + (rand() - 0.5) * 0.3);
-    s.castShadow = true; group.add(s);
+    const sx = rr * (0.9 + rand() * 0.3), sy = rr * (0.75 + rand() * 0.3), sz = rr * (0.9 + rand() * 0.3);
+    const px = x + ox * side * crownScale + (rand() - 0.5) * 0.3;
+    const py = oy * crownScale + (rand() - 0.5) * 0.3;
+    const pz = z + oz + (rand() - 0.5) * 0.3;
+    if (_segFx) _segFx[matA ? 'leafA' : 'leafB'].push([px, py, pz, sx, sy, sz]);
+    else { const m = new THREE.Mesh(GEO_ENV.unitSphere, matA ? MATS.leafA : MATS.leafB); m.scale.set(sx, sy, sz); m.position.set(px, py, pz); m.castShadow = true; group.add(m); }
   });
 }
 function addPole(group, side, z) {
   const x = side * 6.1;
+  if (_segFx) { _segFx.poles.push([x, z]); return; } // becomes 2 InstancedMeshes at segment end
   const p = new THREE.Mesh(GEO_ENV.elecPole, MATS.pole);
   p.position.set(x, 3.2, z); p.castShadow = true; group.add(p);
   const cross = new THREE.Mesh(GEO_ENV.poleCross, MATS.pole);
@@ -182,6 +200,7 @@ function addPole(group, side, z) {
 
 function buildSegment(seed) {
   const rand = rng(seed * 7919 + 13);
+  _segFx = { trunks: [], leafA: [], leafB: [], poles: [] };
   const g = new THREE.Group();
   const roadG = new THREE.Group(); g.add(roadG);
   const leftG = new THREE.Group(); g.add(leftG);
@@ -277,6 +296,7 @@ function buildSegment(seed) {
       dummy.updateMatrix(); inst.setMatrixAt(i, dummy.matrix);
     });
     inst.instanceMatrix.needsUpdate = true;
+    if (inst.computeBoundingSphere) inst.computeBoundingSphere(); // instances span the segment: cull correctly
     inst.receiveShadow = true; inst.castShadow = false;
     roadG.add(inst);
   }
@@ -303,6 +323,15 @@ function buildSegment(seed) {
     ];
     const [l1, l2] = signs[Math.floor(rand() * signs.length)];
     signPlane(grp, 2.3, 0.95, [l1, l2], { w: 512, h: 208, bg: '#0a6b35', fg: '#ffffff', fontPx: 56 }, side * 6.9, 2.8, 0, 0); // faces approaching player (+Z)
+  }
+  if (_segFx) { // trees/poles as 5 instanced draws instead of ~17 meshes (same transforms)
+    const at = (x, y, z, sx = 1, sy = 1, sz = 1) => { _fxDummy.rotation.set(0, 0, 0); _fxDummy.position.set(x, y, z); _fxDummy.scale.set(sx, sy, sz); };
+    _instancedInto(roadG, GEO_ENV.trunk, MATS.trunk, _segFx.trunks, t => at(t[0], 1.1, t[1]), true);
+    _instancedInto(roadG, GEO_ENV.unitSphere, MATS.leafA, _segFx.leafA, t => at(t[0], t[1], t[2], t[3], t[4], t[5]), true);
+    _instancedInto(roadG, GEO_ENV.unitSphere, MATS.leafB, _segFx.leafB, t => at(t[0], t[1], t[2], t[3], t[4], t[5]), true);
+    _instancedInto(roadG, GEO_ENV.elecPole, MATS.pole, _segFx.poles, t => at(t[0], 3.2, t[1]), true);
+    _instancedInto(roadG, GEO_ENV.poleCross, MATS.pole, _segFx.poles, t => at(t[0], 5.9, t[1]), false);
+    _segFx = null;
   }
   g.userData = { leftG, rightG };
   freezeStatic(g); // segment children never move locally — only the segment group travels
