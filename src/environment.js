@@ -107,6 +107,7 @@ const MATS = {
 // shared by every recycled segment (unit sphere scaled per use).
 const GEO_ENV = {
   unitSphere: new THREE.SphereGeometry(1, 10, 7), // lean smooth sphere for leaves/clouds/clutter
+  unitBox: new THREE.BoxGeometry(1, 1, 1), // scaled per-instance for walls/roofs/ACs (UVs identical to sized boxes)
   trunk: new THREE.CylinderGeometry(0.13, 0.2, 2.2, 8),
   elecPole: new THREE.CylinderGeometry(0.07, 0.09, 6.4, 8),
   poleCross: new THREE.BoxGeometry(0.08, 0.12, 1.7),
@@ -140,20 +141,35 @@ function addBuilding(group, rand, side, z) {
   const f = facades(); const tex = f[Math.floor(rand() * f.length)];
   const w = 4 + rand() * 2.2, d = 4 + rand() * 1.6, h = 3 + rand() * 3.6;
   const x = side * (9.5 + w / 2 + rand() * 1.5);
+  const doAC = rand() > 0.55;
+  let acY = 0, acZ = 0;
+  if (doAC) { acY = h * (0.5 + rand() * 0.25); acZ = z + (rand() - 0.5) * d * 0.55; }
+  const doTank = rand() > 0.55;
+  let tankX = 0, tankZ = 0;
+  if (doTank) { tankX = x + (rand() - 0.5) * w * 0.5; tankZ = z + (rand() - 0.5) * d * 0.5; }
+  if (_segFx) { // instanced at segment end — unit box scaled per instance (same UVs/layout as the old unique boxes)
+    const fx = _bFx(group);
+    const mat = wallMat(tex);
+    if (!fx.walls.has(mat)) fx.walls.set(mat, []);
+    fx.walls.get(mat).push([x, h / 2, z, w, h, d]);
+    fx.roofs.push([x, h + 0.09, z, w + 0.25, 0.18, d + 0.25]);
+    if (doAC) fx.acs.push([x - side * (w / 2 + 0.17), acY, acZ]);
+    if (doTank) fx.tanks.push([tankX, h + 0.55, tankZ]);
+    return true;
+  }
   const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat(tex));
   wall.position.set(x, h / 2, z); wall.castShadow = true; wall.receiveShadow = true;
   group.add(wall);
-  if (rand() > 0.55) { // wall-mounted AC unit on the street face
+  if (doAC) { // wall-mounted AC unit on the street face
     const ac = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.52, 0.78), _acMat);
-    ac.position.set(x - side * (w / 2 + 0.17), h * (0.5 + rand() * 0.25), z + (rand() - 0.5) * d * 0.55);
+    ac.position.set(x - side * (w / 2 + 0.17), acY, acZ);
     ac.castShadow = true; group.add(ac);
   }
   const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 0.25, 0.18, d + 0.25), MATS.roof);
   roof.position.set(x, h + 0.09, z); roof.castShadow = true; group.add(roof);
-  // parapet water tank on some flat roofs (very Areraj rooftops!)
-  if (rand() > 0.55) {
+  if (doTank) { // parapet water tank on some flat roofs (very Areraj rooftops!)
     const tank = new THREE.Mesh(GEO_ENV.tank, _tankMat);
-    tank.position.set(x + (rand() - 0.5) * w * 0.5, h + 0.55, z + (rand() - 0.5) * d * 0.5);
+    tank.position.set(tankX, h + 0.55, tankZ);
     tank.castShadow = true; group.add(tank);
   }
   return true;
@@ -163,14 +179,20 @@ function addBuilding(group, rand, side, z) {
 // InstancedMesh per part type (1 draw call each instead of ~17 meshes).
 let _segFx = null;
 const _fxDummy = new THREE.Object3D();
-function _instancedInto(parent, geo, mat, list, place, castShadow) {
+function _instancedInto(parent, geo, mat, list, place, castShadow, receiveShadow = false) {
   if (!list.length) return;
   const inst = new THREE.InstancedMesh(geo, mat, list.length);
   list.forEach((t, i) => { place(t); _fxDummy.updateMatrix(); inst.setMatrixAt(i, _fxDummy.matrix); });
   inst.instanceMatrix.needsUpdate = true;
   if (inst.computeBoundingSphere) inst.computeBoundingSphere(); // correct frustum culling for instances
   inst.castShadow = castShadow;
+  inst.receiveShadow = receiveShadow;
   parent.add(inst);
+}
+function _bFx(group) { // per-side building collector (side groups keep temple-zone hiding working)
+  let fx = _segFx.buildings.get(group);
+  if (!fx) { fx = { walls: new Map(), roofs: [], acs: [], tanks: [] }; _segFx.buildings.set(group, fx); }
+  return fx;
 }
 function addTree(group, rand, side, z) {
   const x = side * (7.4 + rand() * 1.2);
@@ -200,7 +222,7 @@ function addPole(group, side, z) {
 
 function buildSegment(seed) {
   const rand = rng(seed * 7919 + 13);
-  _segFx = { trunks: [], leafA: [], leafB: [], poles: [] };
+  _segFx = { trunks: [], leafA: [], leafB: [], poles: [], buildings: new Map() };
   const g = new THREE.Group();
   const roadG = new THREE.Group(); g.add(roadG);
   const leftG = new THREE.Group(); g.add(leftG);
@@ -331,6 +353,12 @@ function buildSegment(seed) {
     _instancedInto(roadG, GEO_ENV.unitSphere, MATS.leafB, _segFx.leafB, t => at(t[0], t[1], t[2], t[3], t[4], t[5]), true);
     _instancedInto(roadG, GEO_ENV.elecPole, MATS.pole, _segFx.poles, t => at(t[0], 3.2, t[1]), true);
     _instancedInto(roadG, GEO_ENV.poleCross, MATS.pole, _segFx.poles, t => at(t[0], 5.9, t[1]), false);
+    _segFx.buildings.forEach((fx, grp) => { // buildings per side: walls by facade material, roofs, ACs, tanks
+      fx.walls.forEach((list, mat) => _instancedInto(grp, GEO_ENV.unitBox, mat, list, t => at(t[0], t[1], t[2], t[3], t[4], t[5]), true, true));
+      _instancedInto(grp, GEO_ENV.unitBox, MATS.roof, fx.roofs, t => at(t[0], t[1], t[2], t[3], t[4], t[5]), true);
+      _instancedInto(grp, GEO_ENV.unitBox, _acMat, fx.acs, t => at(t[0], t[1], t[2], 0.32, 0.52, 0.78), true);
+      _instancedInto(grp, GEO_ENV.tank, _tankMat, fx.tanks, t => at(t[0], t[1], t[2]), true);
+    });
     _segFx = null;
   }
   g.userData = { leftG, rightG };

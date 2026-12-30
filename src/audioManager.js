@@ -38,6 +38,7 @@ export class AudioManager {
     this._mahadevPlaying = false;
     this._previewTimer = null;
     this._unlockCalled = false;
+    this._lazyStarted = false; // probes + YouTube players deferred to first gesture (unlock)
     // synth state
     this._ctx = null; this._bgmGain = null; this._mahGain = null;
     this._synthTimer = null; this._synthStep = 0; this._mahNodes = [];
@@ -57,6 +58,13 @@ export class AudioManager {
   _emitStatus() { try { this.onStatus(this.sourceLabel()); } catch (e) {} }
 
   async init() {
+    // Intentionally lazy (Android repair): probing local files and creating
+    // YouTube players are network/iframe work that bought nothing before the
+    // first tap (autoplay is blocked anyway) and stalled weak phones at load.
+    // Everything starts on first unlock(); synth covers until then.
+    this._emitStatus();
+  }
+  async _lazyInit() {
     // Probe owner-supplied local files first (fast, times out to embed/synth).
     try {
       const [b, m] = await Promise.all([probeFile('audio/bgm.mp3'), probeFile('audio/mahadev.mp3')]);
@@ -66,6 +74,10 @@ export class AudioManager {
     if (this.local.mahadev) { this._makeLocalEl('mahadev', 'audio/mahadev.mp3'); this.backend.mahadev = 'local'; }
     this._applyVolumes();
     this._emitStatus();
+    if (this.local.bgm && this._bgmPlaying) { // synth was covering: hand over to the file (no doubles)
+      this._stopSynthBgm();
+      if (this._localEl.bgm) this._localEl.bgm.play().catch(() => {});
+    }
     if (this.backend.bgm !== 'local' || this.backend.mahadev !== 'local') {
       this._initYouTube(); // falls back to synth on any failure
     }
@@ -155,6 +167,7 @@ export class AudioManager {
     this._unlockCalled = true;
     this._ensureSynthCtx();
     this._applyVolumes();
+    if (!this._lazyStarted) { this._lazyStarted = true; this._lazyInit().catch(() => {}); }
   }
   _ensureSynthCtx() {
     if (this._ctx) { if (this._ctx.state === 'suspended') this._ctx.resume().catch(() => {}); return; }
