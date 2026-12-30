@@ -1,14 +1,14 @@
 // ============================================================
-// ARERAJ RUNNER 🦖 — Godzilla endless runner through real Areraj, Bihar.
+// ARERAJ RUNNER 👑 — KING, the action-hero endless runner through real Areraj, Bihar.
 // Start: 26.551044, 84.641535 (owner-supplied). Landmark: Someshwarnath Mandir.
-// Only Endless Run. Only Godzilla. No levels / missions / bikes.
+// Only Endless Run. Only KING. No levels / missions / bikes.
 // Stack: HTML + CSS + JS + Three.js (vendored in lib/). Guest-only saves.
 // ============================================================
 import * as THREE from 'three';
 import { GuestProfile } from './profile.js';
 import { AudioManager } from './audioManager.js';
 import {
-  buildGodzilla, buildHoverboard, buildJetpack, buildShieldBubble, buildTempleAura,
+  buildKing, KING_BODY_Y, buildHoverboard, buildJetpack, buildShieldBubble, buildTempleAura,
   buildVehicle, buildLowBarrier, buildOverheadBarrier, buildCoin, buildPowerup,
   buildSomeshwarnathTemple,
 } from './models.js';
@@ -27,12 +27,12 @@ const SPAWN_Z = -132;
 const TEMPLE_FIRST_AT = 320;      // metres — Someshwarnath Mandir position on the route
 const TEMPLE_REPEAT_EVERY = 850;  // looped Areraj-style blocks beyond it
 const START_SPEED = 11, MAX_SPEED = 30;
-// Fixed simulation step: physics/gameplay always advance in 1/240 s ticks
+// Fixed simulation step: physics/gameplay always advance in 1/120 s ticks
 // (accumulated from the real frame delta), so speed, jump arcs, timers and
-// collisions play identically on 30/60/120/240 Hz displays. Rendering still
+// collisions play identically on 30/60/120 Hz displays. Rendering still
 // happens once per requestAnimationFrame — i.e. at the display's own refresh
-// rate, up to 240 Hz — and simply draws the latest simulation state.
-const SIM_STEP = 1 / 240, SIM_MAX_FRAME = 0.1, SIM_MAX_STEPS = 24;
+// rate (target up to 120 FPS) — and simply draws the latest simulation state.
+const SIM_STEP = 1 / 120, SIM_MAX_FRAME = 0.1, SIM_MAX_STEPS = 12;
 
 // ------------------------------------------------------------------ profile / audio
 const profile = new GuestProfile();
@@ -89,12 +89,12 @@ scene.add(sun); scene.add(sun.target);
 }
 
 // ------------------------------------------------------------------ actors
-const godzilla = buildGodzilla();
-scene.add(godzilla.group);
-const hoverboardMesh = buildHoverboard(); hoverboardMesh.visible = false; godzilla.group.add(hoverboardMesh);
-const jetpack = buildJetpack(); jetpack.group.visible = false; godzilla.body.add(jetpack.group);
-const shieldBubble = buildShieldBubble(); shieldBubble.visible = false; godzilla.group.add(shieldBubble);
-const templeAura = buildTempleAura(); templeAura.visible = false; godzilla.group.add(templeAura);
+const king = buildKing();
+scene.add(king.group);
+const hoverboardMesh = buildHoverboard(); hoverboardMesh.visible = false; king.group.add(hoverboardMesh);
+const jetpack = buildJetpack(); jetpack.group.visible = false; king.body.add(jetpack.group);
+const shieldBubble = buildShieldBubble(); shieldBubble.visible = false; king.group.add(shieldBubble);
+const templeAura = buildTempleAura(); templeAura.visible = false; king.group.add(templeAura);
 
 const environment = new Environment(scene);
 const temple = buildSomeshwarnathTemple();
@@ -190,9 +190,9 @@ const coins = [];     // {mesh,lane,y}
 const powerups = [];  // {mesh,type,lane,y,baseY,phase}
 
 const EFFECT_KEYS = ['jetpack', 'magnet', 'shield', 'sneakers', 'multiplier']; // avoid Object.keys() per frame
-// Godzilla collision half-width, matched to the measured model: torso/hips
-// ≈0.53 m, hands ≈0.67 m at full reach — 0.50 m is the core body box.
-const PLAYER_HALF_WIDTH = 0.5;
+// KING collision half-width, matched to the human proportions: shoulders
+// ≈0.25 m from centre, swinging hands ≈0.35 m — 0.34 m is the core body box.
+const PLAYER_HALF_WIDTH = 0.34;
 const effSpeed = () => G.effects.jetpack > 0 ? Math.max(G.speed, 22) : G.speed;
 const isSliding = () => G.slideTimer > 0;
 const isInvincible = () => G.templeInvincible > 0 || G.graceTimer > 0;
@@ -376,8 +376,9 @@ function resetRun() {
   templeAura.userData.light.intensity = 0;
   $('gold-flash').classList.remove('on');
   show('temple-banner', false);
-  godzilla.body.rotation.set(0, 0, 0); godzilla.body.position.y = 0;
-  godzilla.group.position.set(0, 0, 0);
+  king.body.rotation.set(0, 0, 0); king.body.position.y = KING_BODY_Y;
+  king.group.position.set(0, 0, 0);
+  [king.head, king.armL, king.armR, king.elbowL, king.elbowR, king.legL, king.legR, king.kneeL, king.kneeR].forEach(part => part.rotation.set(0, 0, 0));
   environment.reset();
   // opening coins + a friendly first power-up, like a real Areraj welcome,
   // plus early traffic so the action starts within seconds
@@ -399,7 +400,7 @@ function startRun() {
   audio.startBGM();
   if (!G.hintShown) { G.hintShown = true; $('hint').style.opacity = '1'; setTimeout(() => { $('hint').style.opacity = '0.25'; }, 7000); }
   $('hint').style.transition = 'opacity 1s';
-  toast('🦖 Run, Godzilla, run! — Areraj awaits', 2200);
+  toast('👑 Run, KING, run! — Areraj awaits', 2200);
 }
 function pauseGame() {
   if (state !== 'playing') return;
@@ -450,7 +451,7 @@ function gameOver(ob) {
     show('gameover', true);
     refreshProfileUI();
     if (state !== 'gameover') return;
-    // leave the crashed Godzilla posed behind the panel; reset on next run
+    // leave the crashed KING posed behind the panel; reset on next run
   }, 950);
 }
 
@@ -697,7 +698,7 @@ function isLowEnd() {
 // shadows; struggling devices step down resolution, then shadow size, then
 // shadows off — and step back up when headroom returns. This is what holds
 // ~60 FPS on low-end Android without statically downgrading the visuals.
-const perf = { level: 0, basePR: 1, baseShadow: 2048, frames: 0, elapsed: 0, runTime: 0, cooldown: 0, goodWindows: 0, fps: 0, detectedHz: 0, targetFps: 240 };
+const perf = { level: 0, basePR: 1, baseShadow: 2048, frames: 0, elapsed: 0, runTime: 0, cooldown: 0, goodWindows: 0, fps: 0, detectedHz: 0, targetFps: 120 };
 function applyPerfLevel(level) {
   perf.level = clamp(level, 0, 4);
   const pr = perf.level === 0 ? perf.basePR
@@ -725,7 +726,7 @@ function applyQuality() {
 }
 function updateGovernor(rawDt) {
   // Sample every rAF callback (menu included) so the display refresh rate is
-  // detected automatically — up to the 240 Hz target. requestAnimationFrame
+  // detected automatically — up to the 120 Hz target. requestAnimationFrame
   // already fires at the panel's refresh rate; we never force a rate the
   // hardware cannot sustain, the governor below only trades pixel
   // ratio/shadows for a *stable* frame rate.
@@ -744,15 +745,15 @@ function updateGovernor(rawDt) {
     const standards = [60, 75, 90, 120, 144, 165, 240, 360];
     let best = standards[0], bestDiff = Infinity;
     for (const hz of standards) { const d = Math.abs(hz - fps); if (d < bestDiff) { bestDiff = d; best = hz; } }
-    perf.detectedHz = Math.min(240, bestDiff / fps <= 0.12 ? best : Math.round(fps));
+    perf.detectedHz = Math.min(120, bestDiff / fps <= 0.12 ? best : Math.round(fps));
   }
   if (state !== 'playing') { perf.runTime = 0; perf.goodWindows = 0; return; }
   perf.runTime += windowSec;
   if (perf.runTime < 2.5) return;                    // warm-up: load-in, first coins, etc.
   if (perf.cooldown > 0) { perf.cooldown--; return; } // at most one step / 2 s
   // Step down only below a stable-smooth floor (≈50 FPS at any refresh rate —
-  // a 240 Hz panel rendering a stable 120 is left at full quality), and back
-  // up after sustained headroom. Never chases 240 on hardware that can't.
+  // a high-refresh panel rendering a stable rate is left at full quality),
+  // and back up after sustained headroom. Never forces 120 on hardware that can't.
   if (fps < 50 && perf.level < 4) {
     applyPerfLevel(perf.level + 1);
     perf.cooldown = 1; perf.goodWindows = 0;
@@ -780,104 +781,161 @@ function onResize() {
 window.addEventListener('resize', onResize);
 
 // ------------------------------------------------------------------ animation (procedural)
-function animateGodzilla(dt, worldSpeed) {
-  const g = godzilla;
-  G.animTime += dt * (1.1 + Math.sqrt(Math.max(0, worldSpeed)) * 1.15);
+function animateKing(dt, worldSpeed) {
+  const g = king;
+  const BY = KING_BODY_Y;
+  G.animTime += dt * (state === 'menu' || state === 'loading' ? 0.55 : 1.1 + Math.sqrt(Math.max(0, worldSpeed)) * 1.05);
   const t = G.animTime;
   const jet = G.effects.jetpack > 0 && state === 'playing';
   const sliding = isSliding() && state === 'playing' && !jet;
   const airborne = !G.grounded && state === 'playing' && !jet;
 
   if (state === 'dying' || state === 'gameover') {
-    g.body.rotation.x = damp(g.body.rotation.x, -1.25, 7, dt);
-    g.body.position.y = damp(g.body.position.y, 0.35, 7, dt);
-    g.armL.rotation.x = damp(g.armL.rotation.x, -0.7, 7, dt);
-    g.armR.rotation.x = damp(g.armR.rotation.x, 0.5, 7, dt);
-    g.legL.rotation.x = damp(g.legL.rotation.x, 0.25, 7, dt);
-    g.legR.rotation.x = damp(g.legR.rotation.x, -0.15, 7, dt);
-    g.head.rotation.x = damp(g.head.rotation.x, 0.5, 7, dt);
-    g.tailSegs.forEach(seg => { seg.rotation.x = damp(seg.rotation.x, 0, 7, dt); });
+    g.body.rotation.x = damp(g.body.rotation.x, -1.18, 7, dt);       // crumples forward
+    g.body.position.y = damp(g.body.position.y, BY - 0.46, 7, dt);
+    g.head.rotation.x = damp(g.head.rotation.x, 0.3, 7, dt);
+    g.head.rotation.y = damp(g.head.rotation.y, 0, 7, dt);
+    g.armL.rotation.x = damp(g.armL.rotation.x, -2.0, 7, dt);
+    g.armR.rotation.x = damp(g.armR.rotation.x, -1.3, 7, dt);
+    g.armL.rotation.z = damp(g.armL.rotation.z, -0.5, 7, dt);
+    g.armR.rotation.z = damp(g.armR.rotation.z, 0.5, 7, dt);
+    g.elbowL.rotation.x = damp(g.elbowL.rotation.x, 0.5, 7, dt);
+    g.elbowR.rotation.x = damp(g.elbowR.rotation.x, 0.3, 7, dt);
+    g.legL.rotation.x = damp(g.legL.rotation.x, 0.3, 7, dt);
+    g.legR.rotation.x = damp(g.legR.rotation.x, -0.25, 7, dt);
+    g.kneeL.rotation.x = damp(g.kneeL.rotation.x, -0.5, 7, dt);
+    g.kneeR.rotation.x = damp(g.kneeR.rotation.x, -0.25, 7, dt);
     return;
   }
 
-  if (jet) {
-    g.body.rotation.x = damp(g.body.rotation.x, 0.18, 8, dt);
-    g.body.position.y = damp(g.body.position.y, 0, 8, dt);
-    g.legL.rotation.x = damp(g.legL.rotation.x, Math.sin(t * 3) * 0.25 + 0.3, 10, dt);
-    g.legR.rotation.x = damp(g.legR.rotation.x, -Math.sin(t * 3) * 0.25 + 0.3, 10, dt);
-    g.armL.rotation.x = damp(g.armL.rotation.x, -0.85, 10, dt); // holding straps
-    g.armR.rotation.x = damp(g.armR.rotation.x, -0.85, 10, dt);
-    g.head.rotation.x = damp(g.head.rotation.x, -0.15, 8, dt);
+  if (state === 'menu' || state === 'loading') {
+    // Idle showcase: breathing, weight shift, relaxed arms, glancing around.
+    const br = Math.sin(G.time * 1.7);
+    g.body.rotation.x = damp(g.body.rotation.x, -0.03, 6, dt);
+    g.body.rotation.z = damp(g.body.rotation.z, Math.sin(G.time * 0.55) * 0.02, 6, dt);
+    g.body.position.y = damp(g.body.position.y, BY + br * 0.009, 8, dt);
+    g.armL.rotation.x = damp(g.armL.rotation.x, -0.05 + br * 0.035, 6, dt);
+    g.armR.rotation.x = damp(g.armR.rotation.x, -0.05 - br * 0.035, 6, dt);
+    g.armL.rotation.z = damp(g.armL.rotation.z, -0.10, 6, dt);
+    g.armR.rotation.z = damp(g.armR.rotation.z, 0.10, 6, dt);
+    g.elbowL.rotation.x = damp(g.elbowL.rotation.x, 0.22 + br * 0.04, 6, dt);
+    g.elbowR.rotation.x = damp(g.elbowR.rotation.x, 0.22 - br * 0.04, 6, dt);
+    g.legL.rotation.x = damp(g.legL.rotation.x, 0.03, 6, dt);
+    g.legR.rotation.x = damp(g.legR.rotation.x, -0.03, 6, dt);
+    g.kneeL.rotation.x = damp(g.kneeL.rotation.x, -0.06, 6, dt);
+    g.kneeR.rotation.x = damp(g.kneeR.rotation.x, -0.10 - Math.max(0, Math.sin(G.time * 2.3)) * 0.10, 6, dt); // casual foot tap
+    g.head.rotation.x = damp(g.head.rotation.x, 0.02, 6, dt);
+    g.head.rotation.y = damp(g.head.rotation.y, Math.sin(G.time * 0.45) * 0.15, 4, dt);
+  } else if (jet) {
+    g.body.rotation.x = damp(g.body.rotation.x, -0.06, 8, dt);
+    g.body.position.y = damp(g.body.position.y, BY + 0.02, 8, dt);
+    g.legL.rotation.x = damp(g.legL.rotation.x, 0.25, 10, dt);
+    g.legR.rotation.x = damp(g.legR.rotation.x, -0.08, 10, dt);
+    g.kneeL.rotation.x = damp(g.kneeL.rotation.x, -0.5, 10, dt);
+    g.kneeR.rotation.x = damp(g.kneeR.rotation.x, -0.3, 10, dt);
+    g.armL.rotation.x = damp(g.armL.rotation.x, -1.15, 10, dt); // hands up gripping straps
+    g.armR.rotation.x = damp(g.armR.rotation.x, -1.15, 10, dt);
+    g.armL.rotation.z = damp(g.armL.rotation.z, -0.18, 10, dt);
+    g.armR.rotation.z = damp(g.armR.rotation.z, 0.18, 10, dt);
+    g.elbowL.rotation.x = damp(g.elbowL.rotation.x, 0.55, 10, dt);
+    g.elbowR.rotation.x = damp(g.elbowR.rotation.x, 0.55, 10, dt);
+    g.head.rotation.x = damp(g.head.rotation.x, -0.08, 8, dt);
+    g.head.rotation.y = damp(g.head.rotation.y, 0, 8, dt);
     // Deterministic flicker (time-based) so flame motion is identical at any Hz
     jetpack.flames.forEach((f, i) => {
       f.scale.y = 1.05 + 0.28 * Math.sin(t * 43 + i * 2.4) + 0.12 * Math.sin(t * 71 + i * 1.3);
       f.scale.x = f.scale.z = 0.95 + 0.14 * Math.sin(t * 37 + i * 1.7);
     });
   } else if (sliding) {
-    // Fitted slide pose (measured bounding box): body leaned back, sunk low,
-    // legs extended low-forward, head ducked — head-top ≈1.78 m clears the
-    // banner (bottom 1.86 m); tail bend below keeps the tail skimming the
-    // road instead of sweeping through it, and the tucked lower dorsal
-    // plates clear the ground while leaned back.
-    g.body.rotation.x = damp(g.body.rotation.x, 0.82, 14, dt);
-    g.body.position.y = damp(g.body.position.y, -0.18, 14, dt);
-    g.legL.rotation.x = damp(g.legL.rotation.x, 0.35, 14, dt);
-    g.legR.rotation.x = damp(g.legR.rotation.x, 0.22, 14, dt);
+    // Low baseball slide: torso reclined back, one leg extended forward,
+    // trailing knee bent, one arm planted back — head clears the 1.86 m banner.
+    g.body.rotation.x = damp(g.body.rotation.x, 0.78, 14, dt);
+    g.body.position.y = damp(g.body.position.y, BY - 0.34, 14, dt);
+    g.legL.rotation.x = damp(g.legL.rotation.x, 1.18, 14, dt);
+    g.kneeL.rotation.x = damp(g.kneeL.rotation.x, -0.12, 14, dt);
+    g.legR.rotation.x = damp(g.legR.rotation.x, 0.32, 14, dt);
+    g.kneeR.rotation.x = damp(g.kneeR.rotation.x, -1.15, 14, dt);
     g.armL.rotation.x = damp(g.armL.rotation.x, -0.55, 12, dt);
-    g.armR.rotation.x = damp(g.armR.rotation.x, -0.35, 12, dt);
-    g.head.rotation.x = damp(g.head.rotation.x, -0.75, 12, dt);
-    if (Math.random() < dt * 18) burst(G.playerX + rand(-0.3, 0.3), 0.1, 0.7, 0xd9c9a3, 1, 1.2); // rate-independent: ~18 dust/s at any Hz
+    g.elbowL.rotation.x = damp(g.elbowL.rotation.x, 0.25, 12, dt);
+    g.armL.rotation.z = damp(g.armL.rotation.z, -0.28, 12, dt);
+    g.armR.rotation.x = damp(g.armR.rotation.x, 0.45, 12, dt);
+    g.elbowR.rotation.x = damp(g.elbowR.rotation.x, 0.5, 12, dt);
+    g.armR.rotation.z = damp(g.armR.rotation.z, 0.20, 12, dt);
+    g.head.rotation.x = damp(g.head.rotation.x, -0.60, 12, dt);
+    g.head.rotation.y = damp(g.head.rotation.y, 0, 12, dt);
+    if (Math.random() < dt * 18) burst(G.playerX + rand(-0.3, 0.3), 0.1, 0.6, 0xd9c9a3, 1, 1.2); // rate-independent: ~18 dust/s at any Hz
   } else if (airborne) {
     const rising = G.vy > 0;
-    g.body.rotation.x = damp(g.body.rotation.x, rising ? -0.12 : 0.22, 10, dt);
-    g.body.position.y = damp(g.body.position.y, 0, 10, dt);
-    g.legL.rotation.x = damp(g.legL.rotation.x, 0.75, 10, dt);
-    g.legR.rotation.x = damp(g.legR.rotation.x, -0.45, 10, dt);
-    g.armL.rotation.x = damp(g.armL.rotation.x, -2.2, 10, dt);
-    g.armR.rotation.x = damp(g.armR.rotation.x, -1.7, 10, dt);
-    g.head.rotation.x = damp(g.head.rotation.x, -0.1, 10, dt);
+    g.body.rotation.x = damp(g.body.rotation.x, rising ? -0.17 : 0.09, 10, dt);
+    g.body.position.y = damp(g.body.position.y, BY + 0.03, 10, dt);
+    g.legL.rotation.x = damp(g.legL.rotation.x, 0.82, 10, dt);   // lead leg tucked
+    g.kneeL.rotation.x = damp(g.kneeL.rotation.x, -1.0, 10, dt);
+    g.legR.rotation.x = damp(g.legR.rotation.x, -0.48, 10, dt);  // trail leg extended
+    g.kneeR.rotation.x = damp(g.kneeR.rotation.x, -0.45, 10, dt);
+    g.armL.rotation.x = damp(g.armL.rotation.x, -1.55, 10, dt);
+    g.armR.rotation.x = damp(g.armR.rotation.x, -1.25, 10, dt);
+    g.armL.rotation.z = damp(g.armL.rotation.z, -0.5, 10, dt);
+    g.armR.rotation.z = damp(g.armR.rotation.z, 0.5, 10, dt);
+    g.elbowL.rotation.x = damp(g.elbowL.rotation.x, 0.45, 10, dt);
+    g.elbowR.rotation.x = damp(g.elbowR.rotation.x, 0.35, 10, dt);
+    g.head.rotation.x = damp(g.head.rotation.x, -0.06, 10, dt);
+    g.head.rotation.y = damp(g.head.rotation.y, 0, 10, dt);
   } else if (G.landTimer > 0 && state === 'playing') {
-    // Landing absorption for ~0.22 s after touchdown: torso pitches forward,
-    // feet plant staggered (measured lowest point ≈ ground), then blends to run.
+    // Landing absorption for ~0.22 s: knees bend, torso pitches forward, arms counter-swing.
     const onBoard = G.boardActive;
-    g.body.rotation.x = damp(g.body.rotation.x, 0.5, 16, dt);
-    g.body.position.y = damp(g.body.position.y, 0.14, 16, dt);
-    g.legL.rotation.x = damp(g.legL.rotation.x, onBoard ? 0.2 : -0.15, 16, dt);
-    g.legR.rotation.x = damp(g.legR.rotation.x, onBoard ? -0.08 : -0.8, 16, dt);
-    g.armL.rotation.x = damp(g.armL.rotation.x, -0.45, 14, dt);
-    g.armR.rotation.x = damp(g.armR.rotation.x, 0.3, 14, dt);
-    g.head.rotation.x = damp(g.head.rotation.x, 0.35, 14, dt);
+    g.body.rotation.x = damp(g.body.rotation.x, -0.36, 16, dt);
+    g.body.position.y = damp(g.body.position.y, BY - 0.10, 16, dt);
+    g.legL.rotation.x = damp(g.legL.rotation.x, onBoard ? 0.25 : 0.42, 16, dt);
+    g.legR.rotation.x = damp(g.legR.rotation.x, onBoard ? -0.15 : -0.35, 16, dt);
+    g.kneeL.rotation.x = damp(g.kneeL.rotation.x, onBoard ? -0.35 : -0.85, 16, dt);
+    g.kneeR.rotation.x = damp(g.kneeR.rotation.x, onBoard ? -0.3 : -0.6, 16, dt);
+    g.armL.rotation.x = damp(g.armL.rotation.x, 0.4, 14, dt);
+    g.armR.rotation.x = damp(g.armR.rotation.x, -0.25, 14, dt);
+    g.armL.rotation.z = damp(g.armL.rotation.z, -0.25, 14, dt);
+    g.armR.rotation.z = damp(g.armR.rotation.z, 0.25, 14, dt);
+    g.elbowL.rotation.x = damp(g.elbowL.rotation.x, 0.35, 14, dt);
+    g.elbowR.rotation.x = damp(g.elbowR.rotation.x, 0.35, 14, dt);
+    g.head.rotation.x = damp(g.head.rotation.x, 0.12, 14, dt);
+    g.head.rotation.y = damp(g.head.rotation.y, 0, 14, dt);
   } else {
-    // running (also menu treadmill jog at low speed)
-    const amp = state === 'playing' ? 0.85 : 0.5;
-    const s = Math.sin(t * 2);
-    g.body.rotation.x = damp(g.body.rotation.x, 0.14, 10, dt);
-    g.body.position.y = damp(g.body.position.y, Math.abs(Math.sin(t * 2)) * 0.11, 20, dt); // smoothed: slide/land → run blends
+    // running — opposite arm/leg swing, knee lift on the swing-through, elbows held bent
+    const ph = t * 2, s = Math.sin(ph);
+    g.body.rotation.x = damp(g.body.rotation.x, -0.14, 10, dt);
+    g.body.position.y = damp(g.body.position.y, BY + Math.abs(Math.sin(ph)) * 0.045 - 0.012, 20, dt);
     if (G.boardActive && state === 'playing') {
-      g.legL.rotation.x = damp(g.legL.rotation.x, 0.12, 10, dt);
-      g.legR.rotation.x = damp(g.legR.rotation.x, -0.12, 10, dt);
-      g.armL.rotation.x = damp(g.armL.rotation.x, Math.sin(t) * 0.25 - 0.2, 8, dt);
-      g.armR.rotation.x = damp(g.armR.rotation.x, -Math.sin(t) * 0.25 - 0.2, 8, dt);
+      g.body.rotation.x = damp(g.body.rotation.x, -0.05, 10, dt);
+      g.body.position.y = damp(g.body.position.y, BY + 0.16 + Math.sin(G.time * 9) * 0.02, 12, dt); // feet ride the board
+      g.legL.rotation.x = damp(g.legL.rotation.x, 0.18, 10, dt);
+      g.legR.rotation.x = damp(g.legR.rotation.x, -0.18, 10, dt);
+      g.kneeL.rotation.x = damp(g.kneeL.rotation.x, -0.14, 10, dt);
+      g.kneeR.rotation.x = damp(g.kneeR.rotation.x, -0.20, 10, dt);
+      g.armL.rotation.x = damp(g.armL.rotation.x, Math.sin(t) * 0.22 - 0.1, 8, dt);
+      g.armR.rotation.x = damp(g.armR.rotation.x, -Math.sin(t) * 0.22 - 0.1, 8, dt);
+      g.armL.rotation.z = damp(g.armL.rotation.z, -0.38, 8, dt);
+      g.armR.rotation.z = damp(g.armR.rotation.z, 0.38, 8, dt);
+      g.elbowL.rotation.x = damp(g.elbowL.rotation.x, 0.3, 8, dt);
+      g.elbowR.rotation.x = damp(g.elbowR.rotation.x, 0.3, 8, dt);
     } else {
+      const amp = state === 'playing' ? 0.95 : 0.6;
       g.legL.rotation.x = s * amp;
       g.legR.rotation.x = -s * amp;
-      g.armL.rotation.x = -s * amp * 0.8 - 0.15;
-      g.armR.rotation.x = s * amp * 0.8 - 0.15;
+      g.kneeL.rotation.x = -0.28 - 0.9 * Math.max(0, Math.sin(ph + 0.7));
+      g.kneeR.rotation.x = -0.28 - 0.9 * Math.max(0, Math.sin(ph + Math.PI + 0.7));
+      g.armL.rotation.x = -s * amp * 0.82 - 0.06;
+      g.armR.rotation.x = s * amp * 0.82 - 0.06;
+      g.armL.rotation.z = damp(g.armL.rotation.z, -0.10, 10, dt);
+      g.armR.rotation.z = damp(g.armR.rotation.z, 0.10, 10, dt);
+      g.elbowL.rotation.x = 0.95 + 0.22 * Math.max(0, s);
+      g.elbowR.rotation.x = 0.95 + 0.22 * Math.max(0, -s);
     }
-    g.head.rotation.x = damp(g.head.rotation.x, 0.08 + Math.sin(t * 2) * 0.04, 10, dt);
+    g.head.rotation.x = damp(g.head.rotation.x, -0.02 + Math.sin(ph * 2) * 0.025, 10, dt);
+    g.head.rotation.y = damp(g.head.rotation.y, 0, 10, dt);
   }
-  // lane-change lean + tail sway + head life
-  g.body.rotation.z = damp(g.body.rotation.z, clamp((LANE_X[G.lane] - G.playerX) * 0.16, -0.3, 0.3), 10, dt);
-  // Tail bend (rotation.x) per pose: counteracts body lean so the tail skims
-  // the road while sliding/landing instead of clipping through it.
-  const tailBase = sliding ? -0.85 : (airborne || G.landTimer > 0) ? -0.35 : 0;
-  const tailRest = sliding ? -0.05 : (airborne || G.landTimer > 0) ? -0.06 : 0;
-  g.tailSegs.forEach((seg, i) => {
-    seg.rotation.y = Math.sin(t * 1.6 - i * 0.65) * 0.16;
-    seg.rotation.x = damp(seg.rotation.x, i === 0 ? tailBase : tailRest, 12, dt);
-  });
-  g.jaw.rotation.x = (G.templeInvincible > 0 || jet) ? 0.18 : 0.04 + Math.max(0, Math.sin(t * 0.9)) * 0.05;
-  // shield bubble pulse / temple aura spin
+  // lane-change lean (playing only — idle sets its own gentle sway above)
+  if (state === 'playing') {
+    g.body.rotation.z = damp(g.body.rotation.z, clamp((LANE_X[G.lane] - G.playerX) * 0.16, -0.3, 0.3), 10, dt);
+  }
+  // shield bubble pulse / temple aura spin (unchanged power-up FX)
   if (shieldBubble.visible) {
     shieldBubble.userData.rim.rotation.z += dt * 1.4;
     const sc = 1 + Math.sin(G.time * 5) * 0.03; shieldBubble.scale.set(sc, sc, sc);
@@ -951,7 +1009,7 @@ function updatePlaying(dt) {
       burst(G.playerX, 0.12, 0.2, 0xd9c9a3, 4, 1.4);
     }
   }
-  godzilla.group.position.set(G.playerX, G.playerY, 0);
+  king.group.position.set(G.playerX, G.playerY, 0);
 
   // spawning by distance
   if (G.distance >= G.nextObstacleAt) spawnRow();
@@ -1073,20 +1131,20 @@ function updateCamera(dt) {
   let tx, ty, tz, lx, ly, lz;
   if (state === 'menu' || state === 'loading') {
     const a = Math.sin(G.time * 0.22) * 0.65;
-    tx = Math.sin(a) * 5.2; ty = 2.1 + Math.sin(G.time * 0.4) * 0.25; tz = Math.cos(a) * -5.4 - 0.5;
-    lx = 0; ly = 1.35; lz = 0;
+    tx = Math.sin(a) * 4.6; ty = 1.85 + Math.sin(G.time * 0.4) * 0.22; tz = Math.cos(a) * -4.8 - 0.4;
+    lx = 0; ly = 1.15; lz = 0;
   } else if (state === 'dying' || state === 'gameover') {
-    tx = G.playerX * 0.5; ty = 4.2; tz = 7.4; lx = G.playerX; ly = 0.9; lz = -3;
+    tx = G.playerX * 0.5; ty = 3.8; tz = 6.8; lx = G.playerX; ly = 0.8; lz = -3;
   } else {
     const jet = G.effects.jetpack > 0;
-    // Aspect-aware framing: portrait phones pull the camera in so Godzilla
+    // Aspect-aware framing: portrait phones pull the camera in so KING
     // fills a similar share of the screen as on desktop (vertical FOV is
     // larger in portrait, which otherwise shrinks him).
     const aspectPull = camera.aspect < 0.8 ? -1.05 : camera.aspect < 1.2 ? -0.45 : 0;
     tx = G.playerX * 0.55;
-    ty = jet ? 8.6 : 4.85 + aspectPull * 0.45 + G.playerY * 0.32;
-    tz = jet ? 9.4 : 7.3 + aspectPull;
-    lx = G.playerX * 0.82; ly = (jet ? 6.4 : 1.55 + G.playerY * 0.65); lz = -9;
+    ty = jet ? 8.4 : 4.45 + aspectPull * 0.35 + G.playerY * 0.3;
+    tz = jet ? 9.2 : 6.7 + aspectPull;
+    lx = G.playerX * 0.82; ly = (jet ? 6.2 : 1.35 + G.playerY * 0.6); lz = -9;
   }
   const k = state === 'menu' ? 2.2 : 5.2;
   camera.position.x = damp(camera.position.x, tx, k, dt);
@@ -1096,7 +1154,7 @@ function updateCamera(dt) {
   let sx = 0, sy = 0;
   if (state === 'playing') { sx = Math.sin(G.time * 0.9) * 0.06; sy = Math.cos(G.time * 1.3) * 0.04; }
   if (G.shake > 0.01) {
-    // Time-based pseudo-noise (same shake character at 30–240 Hz, no per-frame RNG)
+    // Time-based pseudo-noise (same shake character at 30–120 Hz, no per-frame RNG)
     sx += (Math.sin(G.time * 91.7) + Math.sin(G.time * 47.3) * 0.6) * G.shake * 0.16;
     sy += (Math.sin(G.time * 83.1 + 2.0) + Math.cos(G.time * 53.9) * 0.6) * G.shake * 0.14;
     G.shake = Math.max(0, G.shake - dt * 1.6);
@@ -1128,9 +1186,9 @@ function animate(now) {
   G.time += dt;
 
   if (state === 'playing') {
-    // Fixed-step simulation: advance gameplay in exact 1/240 s ticks fed by
+    // Fixed-step simulation: advance gameplay in exact 1/120 s ticks fed by
     // the real frame delta, so physics/timers/collisions are identical at
-    // 30, 60, 120 and 240 FPS (one tick per frame on a 240 Hz panel, several
+    // 30, 60 and 120 FPS (one tick per frame on a 120 Hz panel, several
     // ticks on slower panels). Excess time beyond the step cap is dropped
     // instead of spiralling (standard anti-spiral guard).
     simAcc += dt;
@@ -1147,13 +1205,13 @@ function animate(now) {
     environment.update(dt, sp, G.templeActive ? temple.position.z : null);
     if (G.templeActive) temple.position.z += sp * dt;
   } else if (state === 'menu' || state === 'loading') {
-    environment.update(dt, 2.6, null);
+    environment.update(dt, 0.35, null); // near-still showcase backdrop: KING idles in the menu
     environment.arch.visible = false; // the arch passes overhead at run start, not through the menu camera
-    godzilla.group.position.set(0, 0, 0);
+    king.group.position.set(0, 0, 0);
   }
 
-  const worldSpeed = state === 'playing' ? effSpeed() : (state === 'dying' ? effSpeed() * 0.25 : 2.6);
-  animateGodzilla(dt, worldSpeed);
+  const worldSpeed = state === 'playing' ? effSpeed() : (state === 'dying' ? effSpeed() * 0.25 : 0.35);
+  animateKing(dt, worldSpeed);
   updateParticles(dt);
   updateCamera(dt);
   renderer.render(scene, camera);
@@ -1166,7 +1224,7 @@ async function boot() {
   wireUI();
   applyQuality();
   onResize();
-  setLoad(25, 'Waking up Godzilla…');
+  setLoad(25, 'Waking up KING…');
   await raf();
   audio.init().catch(() => {}); // probes local mp3s, then YouTube embed, then synth fallback
   setLoad(55, 'Building Areraj main road…');
@@ -1183,7 +1241,7 @@ async function boot() {
   show('menu', true);
   requestAnimationFrame(animate);
   // debug/testing handle (no cheat features exposed in UI)
-  window.__ARERAJ__ = { get state() { return state; }, G, profile, audio, startRun, activateBoard, triggerTempleEvent, doJump, doSlide, moveLane, temple, obstacles, coins, powerups, perf, simStep: SIM_STEP, updateGovernor, applyPerfLevel };
+  window.__ARERAJ__ = { get state() { return state; }, G, profile, audio, startRun, activateBoard, triggerTempleEvent, doJump, doSlide, moveLane, temple, obstacles, coins, powerups, perf, king, simStep: SIM_STEP, updateGovernor, applyPerfLevel };
 }
 boot().catch(err => {
   console.error(err);

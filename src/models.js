@@ -1,5 +1,5 @@
 // ARERAJ RUNNER — original low-poly models built procedurally with Three.js primitives.
-// No copied Subway Surfers / real-world copyrighted assets. Vehicles, Godzilla,
+// No copied Subway Surfers / real-world copyrighted assets. Vehicles, KING,
 // the Someshwarnath Mandir complex and power-ups are all original constructions.
 import * as THREE from 'three';
 
@@ -97,125 +97,130 @@ export function stripeTexture() {
   return _stripeTex;
 }
 
-// ---------------------------------------------------------------- GODZILLA
-// Original stylised Godzilla: dark green-grey hide, cream belly plates,
-// teal dorsal plates (faces the camera — he runs away from it), clawed limbs, long tail.
-export function buildGodzilla() {
-  const HIDE = 0x355e52, HIDE_D = 0x26473e, BELLY = 0xe8dcc0, PLATE = 0x63c9b2;
+// ---------------------------------------------------------------- KING
+// Original stylised action hero "KING": realistic adult proportions (~1.84 m),
+// detailed face and modern faded hairstyle, navy/gold streetwear jacket,
+// charcoal cargo trousers and chunky sneakers. Articulated shoulders, elbows,
+// hips and knees so the run/jump/land/slide/idle poses read naturally.
+// The body group origin sits at pelvis height (KING_BODY_Y) so torso leans
+// pivot like a real spine instead of swinging around the feet.
+export const KING_BODY_Y = 0.96;
+export function buildKing() {
+  const SKIN = 0xb97a52, HAIR = 0x17130f, BEARD = 0x2a2019;
+  const JACKET = 0x182235, JACKET_D = 0x0d1420, SHIRT = 0xf2ead9, GOLD = 0xffb52e;
+  const PANTS = 0x252b33, PANTS_D = 0x171c22, WHITE = 0xf5f2ea, ORANGE = 0xff6a1a;
   const root = new THREE.Group();
-  const body = new THREE.Group(); root.add(body);
+  const body = new THREE.Group();
+  body.position.y = KING_BODY_Y;
+  root.add(body);
 
-  // torso (slightly tapered cylinder, squashed front-back) — broad, powerful build
-  const torso = cyl(body, 0.43, 0.53, 0.95, HIDE, 0, 1.48, 0, { seg: 18 });
-  torso.scale.z = 0.82;
-  const hips = sph(body, 0.48, HIDE, 0, 1.06, 0.02, { scale: [1.08, 0.8, 0.85] });
-  // belly plates (front = -Z, direction of travel)
-  for (let i = 0; i < 4; i++) {
-    const p = box(body, 0.52 - i * 0.03, 0.16, 0.10, BELLY, 0, 1.82 - i * 0.22, -0.34 + i * 0.02);
-    p.rotation.x = 0.12;
-  }
-  // chest
-  sph(body, 0.42, HIDE, 0, 1.78, -0.05, { scale: [1.05, 0.85, 0.8] });
+  // ---- pelvis / waist ----------------------------------------------------
+  sph(body, 0.19, PANTS, 0, 0.02, 0, { scale: [1.05, 0.72, 0.82] });
+  box(body, 0.34, 0.11, 0.24, PANTS, 0, 0.05, 0);
+  box(body, 0.36, 0.07, 0.26, 0x111111, 0, 0.105, 0);                    // belt
+  box(body, 0.10, 0.045, 0.02, GOLD, 0, 0.105, -0.135, { cast: false }); // buckle (front)
+  box(body, 0.16, 0.045, 0.02, GOLD, 0, 0.105, 0.135, { cast: false });  // back plate
 
-  // head
-  const head = new THREE.Group(); head.position.set(0, 2.02, -0.06); body.add(head);
-  sph(head, 0.40, HIDE, 0, 0.08, -0.08, { scale: [0.95, 0.88, 1.15] });
-  box(head, 0.52, 0.34, 0.52, HIDE, 0, -0.02, -0.48); // snout
-  sph(head, 0.27, HIDE, 0, -0.02, -0.70, { scale: [1.05, 0.72, 0.7] });
-  // jaw
-  const jaw = new THREE.Group(); jaw.position.set(0, -0.16, -0.18); head.add(jaw);
-  box(jaw, 0.44, 0.12, 0.52, HIDE_D, 0, -0.04, -0.28);
-  // teeth (upper row visible from front/below snout)
-  for (let i = -2; i <= 2; i++) {
-    const t = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.11, 6), mat(0xffffff));
-    t.position.set(i * 0.09, -0.22, -0.78); t.rotation.x = Math.PI; head.add(t);
-  }
-  // mouth line under the snout (reads clearly from the front/menu camera)
-  box(head, 0.42, 0.05, 0.06, 0x1c2b26, 0, -0.175, -0.82, { cast: false });
-  // nostrils
-  sph(head, 0.045, 0x182420, -0.11, 0.08, -0.88, { cast: false });
-  sph(head, 0.045, 0x182420, 0.11, 0.08, -0.88, { cast: false });
-  // eyes + heavy brows
-  [-1, 1].forEach(s => {
-    sph(head, 0.085, 0xffffff, s * 0.24, 0.18, -0.42, { cast: false });
-    sph(head, 0.045, 0x14100c, s * 0.25, 0.18, -0.49, { cast: false });
-    const brow = box(head, 0.26, 0.08, 0.10, HIDE_D, s * 0.24, 0.30, -0.42);
-    brow.rotation.z = -s * 0.28; brow.rotation.x = -0.25;
-    // small head spikes
-    const sp = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.22, 6), mat(PLATE, { emissive: 0x2a7a68, emissiveIntensity: 0.35 }));
-    sp.position.set(s * 0.16, 0.42, 0.18); sp.rotation.x = 0.5; sp.castShadow = true; head.add(sp);
-  });
-  sph(head, 0.08, PLATE, 0, 0.44, 0.26, { scale: [0.8, 1.3, 0.5] });
+  // ---- torso: premium jacket ---------------------------------------------
+  const waist = cyl(body, 0.175, 0.20, 0.28, JACKET, 0, 0.22, 0, { seg: 18 });
+  waist.scale.z = 0.76;
+  const chest = sph(body, 0.225, JACKET, 0, 0.43, -0.01, { scale: [1.18, 1.0, 0.78] });
+  sph(body, 0.21, JACKET_D, 0, 0.53, 0.01, { scale: [1.35, 0.55, 0.8] }); // shoulder yoke
+  const shirtV = box(body, 0.20, 0.30, 0.045, SHIRT, 0, 0.43, -0.16);      // tee under jacket
+  shirtV.rotation.x = 0.1;
+  box(body, 0.035, 0.44, 0.02, GOLD, 0, 0.40, -0.185, { cast: false });    // gold zipper line
+  // reflective back stripes + geometric crown emblem (the camera-facing side)
+  box(body, 0.34, 0.05, 0.03, GOLD, 0, 0.50, 0.172, { cast: false, emissive: 0x8a5f00, emissiveIntensity: 0.5 });
+  box(body, 0.34, 0.035, 0.03, ORANGE, 0, 0.30, 0.168, { cast: false, emissive: 0x7a2c00, emissiveIntensity: 0.4 });
+  box(body, 0.17, 0.035, 0.025, GOLD, 0, 0.355, 0.185, { cast: false });   // crown base
+  [-0.06, 0, 0.06].forEach((x, i) => box(body, 0.028, i === 1 ? 0.085 : 0.06, 0.025, GOLD, x, 0.40, 0.185, { cast: false }));
+  // collar + neck
+  const collar = cyl(body, 0.105, 0.13, 0.10, JACKET_D, 0, 0.60, 0.01, { seg: 16 });
+  collar.scale.z = 0.8;
+  cyl(body, 0.055, 0.065, 0.10, SKIN, 0, 0.64, 0, { seg: 12 }); // neck
 
-  // dorsal plates down the back (+Z side, toward camera)
-  const dorsals = [];
-  const platePos = [
-    [0, 1.98, 0.30, 0.16], [0, 1.80, 0.40, 0.20], [0, 1.60, 0.46, 0.23],
-    [0, 1.40, 0.50, 0.24], [0, 1.20, 0.52, 0.22], [0, 1.08, 0.48, 0.19],
-  ];
-  platePos.forEach(([x, y, z, s]) => {
-    // Lower plates (near hips) stay a touch smaller/tucked so they clear the
-    // ground when Godzilla leans back into a slide (measured bounding box).
-    const big = y > 1.15;
-    const p = new THREE.Mesh(new THREE.ConeGeometry(s * (big ? 1.35 : 1.1), s * (big ? 2.15 : 1.9), 4), mat(PLATE, { emissive: 0x2f8a74, emissiveIntensity: 0.5, flat: true }));
-    p.position.set(x, y, z); p.scale.z = 0.38; p.rotation.x = 0.35; p.rotation.y = Math.PI / 4;
-    p.castShadow = true; body.add(p); dorsals.push(p);
-  });
-  // shoulder spikes continuing the dorsal row
+  // ---- head: detailed face + modern hairstyle ----------------------------
+  const head = new THREE.Group();
+  head.position.set(0, 0.65, 0);
+  body.add(head);
+  sph(head, 0.112, SKIN, 0, 0.085, 0, { scale: [0.92, 1.08, 0.98] });          // skull
+  sph(head, 0.095, SKIN, 0, 0.0, -0.018, { scale: [0.9, 0.82, 0.9] });          // jaw/chin
+  sph(head, 0.10, BEARD, 0, 0.005, -0.022, { scale: [0.88, 0.66, 0.76], cast: false }); // trimmed beard
   [-1, 1].forEach(side => {
-    const sp = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.34, 4), mat(PLATE, { emissive: 0x2f8a74, emissiveIntensity: 0.45, flat: true }));
-    sp.position.set(side * 0.44, 1.96, 0.16); sp.scale.z = 0.4; sp.rotation.x = 0.45; sp.rotation.y = Math.PI / 4;
-    sp.castShadow = true; body.add(sp);
+    sph(head, 0.028, SKIN, side * 0.104, 0.082, 0.005, { scale: [0.55, 1, 0.8] }); // ears
+    // eyes (white + iris), angled brows
+    sph(head, 0.019, 0xffffff, side * 0.042, 0.105, -0.100, { scale: [1.25, 0.72, 0.45], cast: false });
+    sph(head, 0.010, 0x1a120c, side * 0.042, 0.105, -0.112, { cast: false });
+    const brow = box(head, 0.054, 0.012, 0.012, HAIR, side * 0.044, 0.137, -0.102, { cast: false });
+    brow.rotation.z = -side * 0.16; brow.rotation.x = -0.18;
+    // faded sideburns blending into the beard
+    box(head, 0.022, 0.085, 0.05, HAIR, side * 0.096, 0.055, -0.03, { cast: false });
   });
+  // nose + mouth over the beard line
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.05, 8), mat(SKIN));
+  nose.position.set(0, 0.062, -0.118); nose.rotation.x = -Math.PI / 2 + 0.25; head.add(nose);
+  box(head, 0.054, 0.011, 0.012, 0x6d3a2d, 0, 0.020, -0.104, { cast: false });   // mouth
+  // hairstyle: sculpted cap + textured swept top + fringe (fade on the sides)
+  sph(head, 0.118, HAIR, 0, 0.158, 0.018, { scale: [1.0, 0.72, 1.02] });
+  [-0.055, -0.02, 0.02, 0.055].forEach((x, i) => {
+    const tuft = box(head, 0.04, 0.035, 0.11, HAIR, x, 0.225 - Math.abs(i - 1.5) * 0.008, -0.01);
+    tuft.rotation.x = -0.35 - i * 0.04; tuft.rotation.z = (i - 1.5) * 0.12;
+  });
+  const fringe = box(head, 0.17, 0.04, 0.045, HAIR, 0, 0.185, -0.088);
+  fringe.rotation.x = -0.3;
+  [-1, 1].forEach(side => box(head, 0.024, 0.10, 0.13, HAIR, side * 0.098, 0.13, 0.012, { cast: false })); // low fade
 
-  // arms (shoulder pivots)
+  // ---- arms: shoulder pivot -> elbow pivot -> hand ------------------------
   function arm(side) {
-    const sh = new THREE.Group(); sh.position.set(side * 0.47, 1.78, -0.02); body.add(sh);
-    const up = cyl(sh, 0.13, 0.11, 0.52, HIDE, side * 0.04, -0.26, 0); up.rotation.z = side * 0.12;
-    sph(sh, 0.13, HIDE, side * 0.07, -0.54, -0.02);
-    // hand + claws pointing forward
-    box(sh, 0.20, 0.16, 0.24, HIDE_D, side * 0.07, -0.60, -0.08);
-    [-1, 0, 1].forEach(i => {
-      const cl = new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.16, 6), mat(0xf3ead2));
-      cl.position.set(side * 0.07 + i * 0.06, -0.62, -0.26); cl.rotation.x = -Math.PI / 2 + 0.35; sh.add(cl);
-    });
-    return sh;
+    const sh = new THREE.Group();
+    sh.position.set(side * 0.245, 0.52, 0);
+    body.add(sh);
+    sph(sh, 0.085, JACKET, side * 0.015, 0.01, 0, { scale: [1.1, 0.9, 0.95] }); // shoulder pad
+    const up = cyl(sh, 0.058, 0.05, 0.30, JACKET, side * 0.025, -0.16, 0, { seg: 12 });
+    up.rotation.z = side * 0.08;
+    const elbow = new THREE.Group();
+    elbow.position.set(side * 0.045, -0.30, 0);
+    sh.add(elbow);
+    sph(elbow, 0.052, JACKET_D, 0, 0, 0);
+    cyl(elbow, 0.047, 0.040, 0.18, JACKET_D, 0, -0.10, 0, { seg: 12 });        // forearm sleeve
+    cyl(elbow, 0.043, 0.040, 0.05, GOLD, 0, -0.205, 0, { seg: 12, cast: false }); // cuff band
+    cyl(elbow, 0.038, 0.034, 0.09, SKIN, 0, -0.26, 0, { seg: 12 });            // wrist/forearm skin
+    sph(elbow, 0.045, SKIN, 0, -0.325, -0.005, { scale: [0.85, 1.15, 0.9] });  // hand
+    box(elbow, 0.055, 0.07, 0.035, SKIN, 0, -0.335, -0.035, { cast: false });  // fingers block
+    return { sh, elbow };
   }
-  const armL = arm(-1), armR = arm(1);
+  const aL = arm(-1), aR = arm(1);
 
-  // legs (hip pivots)
+  // ---- legs: hip pivot -> knee pivot -> sneaker ---------------------------
   function leg(side) {
-    const hip = new THREE.Group(); hip.position.set(side * 0.24, 1.02, 0); body.add(hip);
-    cyl(hip, 0.215, 0.155, 0.52, HIDE, side * 0.03, -0.26, 0, { seg: 14 });
-    sph(hip, 0.15, HIDE_D, side * 0.04, -0.54, -0.02);
-    // foot
-    box(hip, 0.30, 0.15, 0.52, HIDE_D, side * 0.04, -0.94, -0.14);
-    [-1, 0, 1].forEach(i => {
-      const toe = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.20, 6), mat(0xf3ead2));
-      toe.position.set(side * 0.04 + i * 0.09, -0.94, -0.46); toe.rotation.x = -Math.PI / 2; hip.add(toe);
-    });
-    return hip;
+    const hip = new THREE.Group();
+    hip.position.set(side * 0.105, -0.01, 0);
+    body.add(hip);
+    sph(hip, 0.095, PANTS, side * 0.01, -0.03, 0, { scale: [1, 1.15, 0.95] });
+    cyl(hip, 0.085, 0.065, 0.42, PANTS, side * 0.012, -0.23, 0, { seg: 14 });  // thigh
+    const pocket = box(hip, 0.04, 0.15, 0.14, PANTS_D, side * 0.088, -0.24, 0.01); // cargo pocket
+    pocket.rotation.z = side * 0.05;
+    const knee = new THREE.Group();
+    knee.position.set(side * 0.015, -0.45, 0);
+    hip.add(knee);
+    sph(knee, 0.062, PANTS, 0, 0, -0.008, { scale: [1, 0.85, 0.9] });
+    cyl(knee, 0.062, 0.048, 0.40, PANTS, side * 0.004, -0.21, 0.005, { seg: 14 }); // shin
+    box(knee, 0.10, 0.05, 0.10, PANTS_D, 0, -0.40, 0.01);                          // ankle cuff
+    // chunky sneaker: white sole, navy/orange upper, pale toe cap
+    box(knee, 0.105, 0.045, 0.29, WHITE, side * 0.005, -0.455, -0.055);
+    box(knee, 0.095, 0.075, 0.26, JACKET, side * 0.005, -0.405, -0.045);
+    box(knee, 0.096, 0.045, 0.10, ORANGE, side * 0.005, -0.415, -0.145, { cast: false });
+    sph(knee, 0.05, WHITE, side * 0.005, -0.42, -0.185, { scale: [0.95, 0.55, 0.8] });
+    return { hip, knee };
   }
-  const legL = leg(-1), legR = leg(1);
-
-  // tail: chained segments dragging behind (+Z) and down
-  const tailSegs = [];
-  let parent = body; let basePos = new THREE.Vector3(0, 1.12, 0.40);
-  let r = 0.30;
-  for (let i = 0; i < 6; i++) {
-    const piv = new THREE.Group(); piv.position.copy(basePos); parent.add(piv);
-    const seg = sph(piv, r, i % 2 ? HIDE_D : HIDE, 0, -0.03, 0.18, { scale: [0.9, 0.85, 1.5] });
-    // mini dorsal plate on tail
-    if (i < 5) {
-      const p = new THREE.Mesh(new THREE.ConeGeometry(r * 0.62, r * 1.05, 4), mat(PLATE, { emissive: 0x2f8a74, emissiveIntensity: 0.4, flat: true }));
-      p.position.set(0, r * 0.85, 0.16); p.scale.z = 0.4; p.rotation.x = 0.4; piv.add(p);
-    }
-    tailSegs.push(piv);
-    parent = piv; basePos = new THREE.Vector3(0, -0.10, 0.34); r *= 0.82;
-  }
+  const lL = leg(-1), lR = leg(1);
 
   root.traverse(o => { if (o.isMesh) o.receiveShadow = false; });
-  return { group: root, body, head, jaw, armL, armR, legL, legR, tailSegs, dorsals };
+  return {
+    group: root, body, head,
+    armL: aL.sh, armR: aR.sh, elbowL: aL.elbow, elbowR: aR.elbow,
+    legL: lL.hip, legR: lR.hip, kneeL: lL.knee, kneeR: lR.knee,
+  };
 }
 
 // ---- attachments ---------------------------------------------------------
@@ -249,19 +254,19 @@ export function buildJetpack() {
     const fl = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.55, 8), new THREE.MeshStandardMaterial({ color: 0xff9a2a, emissive: 0xff6a00, emissiveIntensity: 2.2, transparent: true, opacity: 0.9 }));
     fl.position.set(x, -0.66, 0.16); fl.rotation.x = Math.PI; g.add(fl); flames.push(fl);
   });
-  g.position.set(0, 1.52, 0.46);
+  g.position.set(0, 0.52, 0.30); // backpack sits on KING's torso (body origin = pelvis)
   freezeStatic(g, new Set(flames)); // flames keep scaling every frame
   return { group: g, flames };
 }
 
 export function buildShieldBubble() {
   const g = new THREE.Group();
-  const s = new THREE.Mesh(new THREE.SphereGeometry(1.55, 24, 16),
+  const s = new THREE.Mesh(new THREE.SphereGeometry(1.38, 24, 16),
     new THREE.MeshStandardMaterial({ color: 0x4db8ff, transparent: true, opacity: 0.18, roughness: 0.1, metalness: 0.1, depthWrite: false, side: THREE.DoubleSide }));
-  s.position.y = 1.25; s.scale.y = 1.08; g.add(s);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.045, 8, 40),
+  s.position.y = 0.98; s.scale.y = 1.18; g.add(s);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(1.35, 0.045, 8, 40),
     new THREE.MeshStandardMaterial({ color: 0x9fdcff, emissive: 0x2a90dd, emissiveIntensity: 1.2, transparent: true, opacity: 0.85 }));
-  rim.position.y = 1.25; rim.rotation.x = Math.PI / 2; g.add(rim);
+  rim.position.y = 0.98; rim.rotation.x = Math.PI / 2; g.add(rim);
   g.userData.rim = rim;
   return g;
 }
@@ -402,7 +407,7 @@ export function buildOverheadBarrier() {
   const g = new THREE.Group();
   [-1.02, 1.02].forEach(x => cyl(g, 0.07, 0.07, 3.0, 0x6b4a2f, x, 1.5, 0, { seg: 8 }));
   const banner = new THREE.Mesh(cachedGeo('b2.2,0.8,0.1', () => new THREE.BoxGeometry(2.2, 0.8, 0.10)), stripeMat());
-  banner.position.y = 2.26; banner.castShadow = true; g.add(banner); // bottom edge at 1.86 m — fitted to Godzilla's slide pose (measured head-top ≈1.78 m)
+  banner.position.y = 2.26; banner.castShadow = true; g.add(banner); // bottom edge at 1.86 m — KING (1.84 m) ducks/slides safely beneath it
   signPlane(g, 1.9, 0.55, ['⚠ झुको • DUCK ⚠'], { w: 512, h: 144, bg: '#ffb52e', fg: '#5a2c00', fontPx: 54 }, 0, 2.26, 0.06);
   g.userData.dims = { w: 2.2, d: 0.5, h: 2.7, clearance: 1.86 };
   freezeStatic(g);

@@ -1,13 +1,13 @@
-# ARERAJ RUNNER 🦖
+# ARERAJ RUNNER 👑
 
-**A complete, playable 3D endless runner** — Godzilla sprinting down the real Areraj main road in Motihari, Bihar, dodging Indian traffic, collecting coins, and receiving Mahadev's blessing at the **Someshwarnath Mandir**.
+**A complete, playable 3D endless runner** — KING, the action hero, sprinting down the real Areraj main road in Motihari, Bihar, dodging Indian traffic, collecting coins, and receiving Mahadev's blessing at the **Someshwarnath Mandir**.
 
 - **Start:** 26.551044, 84.641535 (Areraj) · **Landmark:** Someshwarnath Mahadev Mandir & its pond
 - **Platforms:** Android Chrome first (portrait, swipe), PC browsers too (keyboard)
 - **Stack:** HTML + CSS + JavaScript + **Three.js** (vendored in `lib/` — no CDN, no build step)
 - **Hosting:** GitHub + **Cloudflare Pages** (static, deploy-ready)
 
-> Endless Run only. No levels, no missions, no story mode. Godzilla is the only playable character (two locked “COMING SOON” cards only). **No motorcycles/bikes anywhere.**
+> Endless Run only. No levels, no missions, no story mode. KING is the permanent main playable character (two locked “COMING SOON” cards only). **No motorcycles/bikes anywhere.**
 
 ## ▶ Play locally
 
@@ -38,7 +38,7 @@ python3 -m http.server 8000
 
 ## ✨ What's in the game
 
-- **Godzilla** — original procedural 3D model (the only playable character; there is no human character): run/jump/landing-crouch/slide/crash/jetpack animations, enlarged dorsal plates, powerful torso/legs, swaying tail with per-pose bend, lane-change lean. Slide pose and collision half-width are fitted to the model's measured bounding box.
+- **KING** — original procedural 3D action hero (the permanent main playable character; the previous creature character has been completely removed): ~1.84 m realistic proportions, detailed face with eyes/brows/nose/mouth/beard, modern faded hairstyle with textured top, navy-and-gold jacket with crown emblem, charcoal cargo trousers and chunky sneakers. Fully articulated shoulders/elbows/hips/knees drive smooth idle (breathing, weight shift, glances), run cycle with knee lift and opposite arm swing, jump, landing crouch, baseball slide, crash, jetpack and hoverboard-balancing poses, plus lane-change lean. Collision half-width (0.34 m) is matched to the human body, and the slide/jump/landing poses were measured headlessly to sit correctly on the road and clear the overhead banner.
 - **Real Areraj**: start arch with the supplied coordinates, market shops with Hindi/English boards (चाय, मिठाई, किराना, HOTEL ARERAJ…), plaster houses, direction boards (Motihari 28 km, Bettiah…), trees and poles. See [`MAP_NOTES.md`](MAP_NOTES.md) for exactly what is verified vs. reconstructed.
 - **Someshwarnath Mandir event**: pink temple + golden domes + pond with ghats on the right, modelled from the owner's photos. On reaching it: **Har Har Mahadev audio plays, golden aura + banner, and exactly 10 seconds of invincibility** (smash through traffic), once per run.
 - **Traffic obstacles**: cars, buses, trucks, **Mahindra Bolero**, **Mahindra Scorpio** (stationary + oncoming), plus jump-over striped barriers and slide-under overhead banners. A free lane is always left open.
@@ -66,7 +66,7 @@ python3 -m http.server 8000
 index.html          UI screens: loading, menu, HUD, pause, game over, settings, how-to, about, reset
 style.css           Mobile-first styling (portrait 9:16, safe areas)
 src/main.js         Game loop, physics, spawning, collisions, temple event, input, camera
-src/models.js       Godzilla, vehicles, barriers, coins, power-ups, hoverboard, Mandir (all procedural)
+src/models.js       KING, vehicles, barriers, coins, power-ups, hoverboard, Mandir (all procedural)
 src/environment.js  Recycling Areraj road segments, shops/houses, start arch, clouds
 src/audioManager.js Local-file → YouTube embed → synth-placeholder audio, volumes, ducking
 src/profile.js      Guest ID + localStorage save/load/reset
@@ -80,7 +80,7 @@ Music and Mahadev volumes (and mutes) persist in the guest profile. Quality sett
 
 ## ⚡ Performance optimizations
 Visuals and features are unchanged; the work targets CPU/GPU load so low-end Android holds a steadier frame rate:
-- **Up-to-240 Hz support** — rendering runs on `requestAnimationFrame` at the display's own refresh rate (up to 240 Hz), while gameplay/physics advance in exact **1/240 s fixed simulation steps** fed by the real frame delta. Speed, jump arcs, timers and collisions therefore play identically at 30/60/120/240 FPS. The governor auto-detects the panel refresh rate and only trades pixel ratio/shadows for a *stable* frame rate — 240 FPS is a target on capable hardware, never forced on hardware that can't sustain it. Frame-rate-dependent effects (dust spawn rate, flame flicker, camera shake) are time-based.
+- **Up-to-120 FPS target** — rendering runs on `requestAnimationFrame` at the display's own refresh rate (target up to 120 FPS on supported devices), while gameplay/physics advance in exact **1/120 s fixed simulation steps** fed by the real frame delta. Speed, jump arcs, timers and collisions therefore play identically at 30/60/120 FPS. The governor auto-detects the panel refresh rate (capped at the 120 target) and only trades pixel ratio/shadows for a *stable* frame rate — 120 FPS is a target on capable hardware, never forced on hardware that can't sustain it, so low-end Android stays smooth at a steadier lower rate. Frame-rate-dependent effects (dust spawn rate, flame flicker, camera shake) are time-based.
 - **Adaptive quality governor** — measures real FPS during play and steps pixel ratio down (2.0 → 1.0), then shadow map size (2048 → 1024), then shadows off, only when the device actually struggles; it steps back up when headroom returns. Known low-end devices also start with cheaper PCF shadows and a 1.35 pixel-ratio cap.
 - **Shared geometries & materials** — every repeated box/cylinder/sphere/plane size is built once and reused across pooled vehicles, coins, barriers, power-ups, temple and road segments (≈750 pooled/environment meshes share ~177 unique geometries, uploaded to the GPU once instead of per instance — no first-spawn hitches).
 - **Frozen local matrices** — static children of vehicles, barriers, coins, power-ups, the temple, road segments, arch and clouds no longer compose matrices every frame; only their parent groups move.
@@ -91,7 +91,7 @@ Visuals and features are unchanged; the work targets CPU/GPU load so low-end And
 ## 🧪 Testing (actually run during development)
 - ✅ Syntax-checked all JS modules; cross-checked every DOM id used in JS exists in `index.html`.
 - ✅ Node logic tests: Guest ID format, coin/score/distance banking, persistence across a simulated reload, settings persistence, reset-keeps-ID.
-- ✅ Executed every model builder headlessly with real Three.js: Godzilla, car/bus/truck/Bolero/Scorpio, barriers, coin, all six power-up/board models, the Mandir (122 meshes, pond on the right), and the full environment (update/recycle/reset cycles).
+- ✅ Executed every model builder headlessly with real Three.js: KING (parts, proportions and measured pose bounds), car/bus/truck/Bolero/Scorpio, barriers, coin, all six power-up/board models, the Mandir (122 meshes, pond on the right), and the full environment (update/recycle/reset cycles).
 - ✅ Full-game runtime simulation (jsdom + stubbed renderer, autopilot player): boot→menu→PLAY, distance/speed, lane change, jump/land, slide, hoverboard activation, pause/resume, **temple event fires with invincibility = 10.0 s and expires correctly**, banner shown, Mahadev audio state stops, mid-run checkpoint saving to localStorage, collision → GAME OVER panel, run banked exactly once.
 - ✅ Served locally: all assets return HTTP 200; missing `audio/*.mp3` correctly 404s into the embed/synth fallback.
 - ✅ **Re-run after the performance pass:** all model-builder tests (plus new checks — geometry sharing between vehicle instances, frozen matrices on vehicles/coins/power-ups/segments) and the full autopilot runtime suite (boot, controls, hoverboard, pause, temple 10 s event, checkpoint saving, collision→game-over banking) pass unchanged.
