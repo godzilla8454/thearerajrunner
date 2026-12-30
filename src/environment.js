@@ -5,7 +5,7 @@
 // real landmark position on the right. See MAP_NOTES.md for the honest
 // limits of this reconstruction (no GIS survey data was available).
 import * as THREE from 'three';
-import { makeTextTexture, signPlane, freezeStatic } from './models.js';
+import { makeTextTexture, signPlane, freezeStatic, noiseTexture } from './models.js';
 
 export const SEG_LEN = 20;
 const SEG_COUNT = 9;
@@ -19,7 +19,12 @@ function facadeTexture({ base, shop = null, floors = 2, cols = 3, shutter = fals
   g.fillStyle = base; g.fillRect(0, 0, 256, 256);
   // subtle plaster noise
   g.fillStyle = 'rgba(0,0,0,0.05)';
-  for (let i = 0; i < 120; i++) g.fillRect(Math.random() * 256, Math.random() * 256, 3, 3);
+  for (let i = 0; i < 700; i++) g.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+  // rain streaks running down from the window rows
+  for (let i = 0; i < 14; i++) {
+    g.fillStyle = 'rgba(70,58,40,' + (0.05 + Math.random() * 0.07).toFixed(3) + ')';
+    g.fillRect(20 + Math.random() * 216, 60 + Math.random() * 60, 2 + Math.random() * 3, 40 + Math.random() * 70);
+  }
   const rows = floors;
   for (let r = 0; r < rows; r++) {
     const y = 24 + r * (shop ? 62 : 78);
@@ -40,6 +45,13 @@ function facadeTexture({ base, shop = null, floors = 2, cols = 3, shutter = fals
   } else {
     g.fillStyle = '#4a3626'; g.fillRect(108, 206, 40, 50);
   }
+  // dirt rising from the ground + darker foot band (walls are never clean)
+  const grd = g.createLinearGradient ? g.createLinearGradient(0, 256 - 78, 0, 256) : null;
+  if (grd && grd.addColorStop) {
+    grd.addColorStop(0, 'rgba(58,44,28,0)'); grd.addColorStop(1, 'rgba(58,44,28,0.42)');
+    g.fillStyle = grd; g.fillRect(0, 256 - 78, 256, 78);
+  }
+  g.fillStyle = 'rgba(58,44,28,0.28)'; g.fillRect(0, 244, 256, 12);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   return t;
 }
@@ -48,15 +60,15 @@ let _dashTex = null, _dashMat = null;
 function facades() {
   if (_facades) return _facades;
   _facades = [
-    facadeTexture({ base: '#f7d774', floors: 2 }),
-    facadeTexture({ base: '#ffb3c7', floors: 2 }),
-    facadeTexture({ base: '#a5e8d5', floors: 3 }),
-    facadeTexture({ base: '#ffe08a', floors: 2 }),
-    facadeTexture({ base: '#ffc98f', floors: 3 }),
+    facadeTexture({ base: '#d8c49c', floors: 2 }),
+    facadeTexture({ base: '#dfbcc0', floors: 2 }),
+    facadeTexture({ base: '#b7ccbf', floors: 3 }),
+    facadeTexture({ base: '#dcc9a0', floors: 2 }),
+    facadeTexture({ base: '#cdb69c', floors: 3 }),
     facadeTexture({ base: '#ffffff', floors: 2, shop: { text: 'चाय • TEA STALL', fg: '#8a3b12' } }),
     facadeTexture({ base: '#f2e8ce', floors: 2, shop: { text: 'HOTEL ARERAJ', bg: '#1565c0', fg: '#ffffff' } }),
-    facadeTexture({ base: '#ffd9a0', floors: 1, shop: { text: 'मिठाई • SWEETS', bg: '#ffc93e', fg: '#7a3b00' }, shutter: true }),
-    facadeTexture({ base: '#bfe6f5', floors: 2, shop: { text: 'MOBILE SHOP', bg: '#26313d', fg: '#7fd4ff' } }),
+    facadeTexture({ base: '#ffd9a0', floors: 1, shop: { text: 'मिठाई • SWEETS', bg: '#e8c877', fg: '#7a3b00' }, shutter: true }),
+    facadeTexture({ base: '#b9c9cf', floors: 2, shop: { text: 'MOBILE SHOP', bg: '#26313d', fg: '#7fd4ff' } }),
     facadeTexture({ base: '#efe0c8', floors: 1, shop: { text: 'किराना STORE', fg: '#2e6b2e' }, shutter: true }),
     facadeTexture({ base: '#f6e7d4', floors: 1, shop: { text: 'पन • PAAN & TEA', fg: '#6a1f4d' } }),
     facadeTexture({ base: '#ffffff', floors: 3, shop: { text: 'SHRI SOMESHWAR BHOJANALAY', bg: '#fff3e0', fg: '#8a3b12' } }),
@@ -64,20 +76,31 @@ function facades() {
   return _facades;
 }
 
+const asphaltTex = noiseTexture({ size: 512, base: '#6d6a64', seed: 11, grain: 0.17, cracks: 9, wheelTracks: true, blotches: ['rgba(52,50,46,0.13)', 'rgba(150,144,130,0.10)', 'rgba(120,110,92,0.10)'] });
+if (asphaltTex) asphaltTex.repeat.set(1, 6); // full road width x ~3.3 m of travel per tile
+const grassTexA = noiseTexture({ size: 256, base: '#55663a', seed: 23, grain: 0.2, blotches: ['rgba(70,84,40,0.25)', 'rgba(122,110,66,0.18)', 'rgba(40,52,26,0.20)'] });
+const grassTexB = noiseTexture({ size: 256, base: '#5d6f3e', seed: 37, grain: 0.2, blotches: ['rgba(96,110,58,0.22)', 'rgba(130,116,72,0.16)', 'rgba(48,60,30,0.20)'] });
+if (grassTexA) grassTexA.repeat.set(10, 3);
+if (grassTexB) grassTexB.repeat.set(10, 3);
+const concreteTex = noiseTexture({ size: 256, base: '#b8ab90', seed: 41, grain: 0.14, blotches: ['rgba(105,92,68,0.14)', 'rgba(210,198,170,0.12)'] });
+if (concreteTex) concreteTex.repeat.set(1, 10);
+const leafTex = noiseTexture({ size: 256, base: '#466f38', seed: 53, grain: 0.26, blotches: ['rgba(30,52,20,0.28)', 'rgba(110,140,70,0.20)', 'rgba(140,150,80,0.12)'] });
+if (leafTex) leafTex.repeat.set(2, 2);
+const barkTex = noiseTexture({ size: 256, base: '#6b5138', seed: 67, grain: 0.2, streaks: true, blotches: ['rgba(46,34,20,0.25)', 'rgba(140,116,84,0.16)'] });
 const MATS = {
-  asphalt: new THREE.MeshStandardMaterial({ color: 0x46505c, roughness: 0.92 }),
-  lineW: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75 }),
-  lineY: new THREE.MeshStandardMaterial({ color: 0xffc21c, roughness: 0.7, emissive: 0x664d00, emissiveIntensity: 0.35 }),
-  shoulder: new THREE.MeshStandardMaterial({ color: 0xe6cf9e, roughness: 1 }),
-  walk: new THREE.MeshStandardMaterial({ color: 0xd8c39a, roughness: 1 }),
-  grassA: new THREE.MeshStandardMaterial({ color: 0x69b34c, roughness: 1 }),
-  grassB: new THREE.MeshStandardMaterial({ color: 0x7fc85a, roughness: 1 }),
-  field: new THREE.MeshStandardMaterial({ color: 0xd9b95e, roughness: 1 }),
-  trunk: new THREE.MeshStandardMaterial({ color: 0x6b4a2f, roughness: 1 }),
-  leafA: new THREE.MeshStandardMaterial({ color: 0x2f9e44, roughness: 1 }),
-  leafB: new THREE.MeshStandardMaterial({ color: 0x43b04f, roughness: 1 }),
-  pole: new THREE.MeshStandardMaterial({ color: 0x8b98a5, roughness: 0.65, metalness: 0.4 }),
-  roof: new THREE.MeshStandardMaterial({ color: 0xc65b3a, roughness: 1 }) // terracotta rooftops,
+  asphalt: new THREE.MeshStandardMaterial({ map: asphaltTex, bumpMap: asphaltTex, bumpScale: 0.5, roughness: 0.94, envMapIntensity: 0.45 }),
+  lineW: new THREE.MeshStandardMaterial({ color: 0xe3ddca, roughness: 0.85, envMapIntensity: 0.4 }), // worn paint, never pure white
+  lineY: new THREE.MeshStandardMaterial({ color: 0xc9a227, roughness: 0.85, envMapIntensity: 0.4 }),
+  shoulder: new THREE.MeshStandardMaterial({ map: concreteTex, bumpMap: concreteTex, bumpScale: 0.3, color: 0xc9b992, roughness: 1, envMapIntensity: 0.4 }),
+  walk: new THREE.MeshStandardMaterial({ map: concreteTex, bumpMap: concreteTex, bumpScale: 0.3, color: 0xb3a284, roughness: 1, envMapIntensity: 0.4 }),
+  grassA: new THREE.MeshStandardMaterial({ map: grassTexA, bumpMap: grassTexA, bumpScale: 0.4, roughness: 1, envMapIntensity: 0.35 }),
+  grassB: new THREE.MeshStandardMaterial({ map: grassTexB, bumpMap: grassTexB, bumpScale: 0.4, roughness: 1, envMapIntensity: 0.35 }),
+  field: new THREE.MeshStandardMaterial({ map: grassTexB, color: 0xc2a35e, roughness: 1, envMapIntensity: 0.35 }), // dry harvested field tint over grass scan
+  trunk: new THREE.MeshStandardMaterial({ map: barkTex, bumpMap: barkTex, bumpScale: 0.6, roughness: 1, envMapIntensity: 0.3 }),
+  leafA: new THREE.MeshStandardMaterial({ map: leafTex, bumpMap: leafTex, bumpScale: 0.5, color: 0xb9c9a8, roughness: 1, envMapIntensity: 0.35 }),
+  leafB: new THREE.MeshStandardMaterial({ map: leafTex, bumpMap: leafTex, bumpScale: 0.5, color: 0x9db894, roughness: 1, envMapIntensity: 0.35 }),
+  pole: new THREE.MeshStandardMaterial({ color: 0x7d8894, roughness: 0.45, metalness: 0.85, envMapIntensity: 0.8 }),
+  roof: new THREE.MeshStandardMaterial({ color: 0x9c5a44, roughness: 0.95, envMapIntensity: 0.4 }), // muted terracotta
 };
 
 // Perf: geometries/materials for repeated segment parts are built once and
@@ -95,20 +118,23 @@ const GEO_ENV = {
   walk: new THREE.BoxGeometry(0.9, 0.16, SEG_LEN),
   edgeLine: new THREE.BoxGeometry(0.14, 0.02, SEG_LEN),
   dashStrip: new THREE.PlaneGeometry(0.17, SEG_LEN),
+  drainCover: new THREE.BoxGeometry(0.62, 0.03, 0.48),
 };
 const _wallMats = new Map();
 function wallMat(tex) {
   let m = _wallMats.get(tex);
-  if (!m) { m = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95 }); _wallMats.set(tex, m); }
+  if (!m) { m = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95, envMapIntensity: 0.45 }); _wallMats.set(tex, m); }
   return m;
 }
-const _tankMat = new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.7 });
+const _tankMat = new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.75, envMapIntensity: 0.5 });
+const _acMat = new THREE.MeshStandardMaterial({ color: 0x9aa2a8, roughness: 0.5, metalness: 0.6, envMapIntensity: 0.7 });
 // Festive pennant strings (pure decoration — shared geometry/materials, frozen
 // with their segment like every other static mesh).
 const _flagGeo = new THREE.ConeGeometry(0.24, 0.6, 3);
 const _flagStringGeo = new THREE.CylinderGeometry(0.03, 0.03, 12.4, 6);
-const _flagMats = [0xe83a30, 0xff7a1a, 0xffc21c, 0x20b26b, 0x1f9be0, 0xff6fb5].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 }));
+const _flagMats = [0xb8564a, 0xd97a3f, 0xc9a227, 0x5d8a5f, 0x4a7fa5, 0xc27a9b].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 1, envMapIntensity: 0.35 }));
 const _flagStringMat = new THREE.MeshStandardMaterial({ color: 0x8a5a3a, roughness: 1 });
+const _drainMat = new THREE.MeshStandardMaterial({ color: 0x3c4148, roughness: 0.55, metalness: 0.7, envMapIntensity: 0.7 });
 
 function addBuilding(group, rand, side, z) {
   const f = facades(); const tex = f[Math.floor(rand() * f.length)];
@@ -117,6 +143,11 @@ function addBuilding(group, rand, side, z) {
   const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat(tex));
   wall.position.set(x, h / 2, z); wall.castShadow = true; wall.receiveShadow = true;
   group.add(wall);
+  if (rand() > 0.55) { // wall-mounted AC unit on the street face
+    const ac = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.52, 0.78), _acMat);
+    ac.position.set(x - side * (w / 2 + 0.17), h * (0.5 + rand() * 0.25), z + (rand() - 0.5) * d * 0.55);
+    ac.castShadow = true; group.add(ac);
+  }
   const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 0.25, 0.18, d + 0.25), MATS.roof);
   roof.position.set(x, h + 0.09, z); roof.castShadow = true; group.add(roof);
   // parapet water tank on some flat roofs (very Areraj rooftops!)
@@ -131,13 +162,15 @@ function addTree(group, rand, side, z) {
   const x = side * (7.4 + rand() * 1.2);
   const trunk = new THREE.Mesh(GEO_ENV.trunk, MATS.trunk);
   trunk.position.set(x, 1.1, z); trunk.castShadow = true; group.add(trunk);
-  const r1 = 1.35 + rand() * 0.5;
-  const s1 = new THREE.Mesh(GEO_ENV.unitSphere, rand() > 0.5 ? MATS.leafA : MATS.leafB);
-  s1.scale.setScalar(r1);
-  s1.position.set(x, 3.0 + rand() * 0.5, z); s1.castShadow = true; group.add(s1);
-  const s2 = new THREE.Mesh(GEO_ENV.unitSphere, MATS.leafB);
-  s2.scale.setScalar(0.9);
-  s2.position.set(x + side * 0.9, 2.5, z + 0.5); s2.castShadow = true; group.add(s2);
+  // ragged crown: several uneven clumps so the outline is never a clean ball
+  const crownScale = 0.85 + rand() * 0.45;
+  [[0, 3.15, 0, 1.35], [0.9, 2.6, 0.5, 0.95], [-0.75, 2.75, -0.45, 1.0], [0.25, 3.85, -0.2, 0.85], [-0.4, 2.35, 0.65, 0.7]].forEach(([ox, oy, oz, r], ci) => {
+    const s = new THREE.Mesh(GEO_ENV.unitSphere, (ci + (rand() > 0.5 ? 1 : 0)) % 2 ? MATS.leafA : MATS.leafB);
+    const rr = r * crownScale * (0.9 + rand() * 0.25);
+    s.scale.set(rr * (0.9 + rand() * 0.3), rr * (0.75 + rand() * 0.3), rr * (0.9 + rand() * 0.3));
+    s.position.set(x + ox * side * crownScale + (rand() - 0.5) * 0.3, oy * crownScale + (rand() - 0.5) * 0.3, z + oz + (rand() - 0.5) * 0.3);
+    s.castShadow = true; group.add(s);
+  });
 }
 function addPole(group, side, z) {
   const x = side * 6.1;
@@ -211,6 +244,32 @@ function buildSegment(seed) {
     }
   }
 
+  // ground clutter collected by the kerbs + undergrowth at walls (never on the road)
+  const clutterGeo = GEO_ENV.unitSphere;
+  [-1, 1].forEach(side => {
+    for (let i = 0; i < 4; i++) {
+      const st = new THREE.Mesh(clutterGeo, rand() > 0.5 ? MATS.walk : MATS.field);
+      const sc = 0.1 + rand() * 0.22;
+      st.scale.set(sc, sc * 0.42, sc * (0.7 + rand() * 0.6));
+      st.position.set(side * (5.9 + rand() * 1.5), 0.1, (rand() - 0.5) * SEG_LEN * 0.9);
+      st.rotation.y = rand() * Math.PI;
+      st.castShadow = false; st.receiveShadow = true; roadG.add(st);
+    }
+    for (let i = 0; i < 2; i++) { // low bushes masking trunk/wall feet
+      const bu = new THREE.Mesh(clutterGeo, rand() > 0.5 ? MATS.leafA : MATS.leafB);
+      const br = 0.55 + rand() * 0.45;
+      bu.scale.set(br, br * 0.55, br * 0.85);
+      bu.position.set(side * (7.1 + rand() * 1.3), 0.32, (rand() - 0.5) * SEG_LEN * 0.8);
+      bu.castShadow = true; roadG.add(bu);
+    }
+    // drain cover plates on the shoulder
+    if (rand() > 0.5) {
+      const dr = new THREE.Mesh(GEO_ENV.drainCover, _drainMat);
+      dr.position.set(side * 5.2, 0.1, (rand() - 0.5) * SEG_LEN * 0.7);
+      dr.receiveShadow = true; roadG.add(dr);
+    }
+  });
+
   // buildings both sides (2 each, sometimes 1 + tree)
   const sides = [[-1, leftG], [1, rightG]];
   sides.forEach(([side, grp]) => {
@@ -269,7 +328,7 @@ export class Environment {
     this.archActive = true;
     // clouds
     this.clouds = [];
-    const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: 0.96, emissive: 0xffffff, emissiveIntensity: 0.28 }); // bright puffy clouds
+    const cloudMat = new THREE.MeshStandardMaterial({ color: 0xf4f7f9, roughness: 1, transparent: true, opacity: 0.92, emissive: 0xffffff, emissiveIntensity: 0.10, envMapIntensity: 0.5 });
     const crand = rng(4242);
     for (let i = 0; i < 9; i++) {
       const cl = new THREE.Group();
