@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { GuestProfile } from './profile.js';
 import { AudioManager } from './audioManager.js';
 import {
-  buildKing, KING_BODY_Y, buildHoverboard, buildJetpack, buildShieldBubble, buildTempleAura,
+  buildKing, KING_BODY_Y, buildHoverboard, buildJetpack, buildShieldBubble, buildTempleAura, buildSomeshwarnathSkyTemple,
   buildVehicle, buildLowBarrier, buildOverheadBarrier, buildCoin, buildPowerup,
   buildSomeshwarnathTemple,
 } from './models.js';
@@ -16,6 +16,7 @@ import { Environment } from './environment.js';
 
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const smooth = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }; // smoothstep for cinematic fades
 const lerp = (a, b, t) => a + (b - a) * t;
 const damp = (cur, target, lambda, dt) => lerp(cur, target, 1 - Math.exp(-lambda * dt));
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -26,6 +27,8 @@ const LANE_X = [-2.3, 0, 2.3];
 const SPAWN_Z = -132;
 const TEMPLE_FIRST_AT = 320;      // metres — Someshwarnath Mandir position on the route
 const TEMPLE_REPEAT_EVERY = 850;  // looped Areraj-style blocks beyond it
+const SKY_TEMPLE_LEAD = 250;      // metres before the Mandir that its celestial sky appearance begins
+const SKY_TEMPLE_EXIT = 90;       // metres past the Mandir over which the sky vision gracefully dissolves
 const START_SPEED = 11, MAX_SPEED = 30;
 // Fixed simulation step: physics/gameplay always advance in 1/120 s ticks
 // (accumulated from the real frame delta), so speed, jump arcs, timers and
@@ -100,6 +103,13 @@ const environment = new Environment(scene);
 const temple = buildSomeshwarnathTemple();
 temple.visible = false;
 scene.add(temple);
+// Celestial Someshwarnath Mandir: a glowing miniature replica that reveals in
+// the sky during the approach (≈250 m out), hovers above the horizon while
+// KING reaches the real Mandir, then rises and dissolves as he passes.
+// Purely cinematic — no gameplay effect, hidden outside the temple window.
+const skyTemple = buildSomeshwarnathSkyTemple();
+skyTemple.group.visible = false;
+scene.add(skyTemple.group);
 
 // ------------------------------------------------------------------ pools
 function makePool(key, factory, prewarm) {
@@ -181,6 +191,7 @@ const G = {
   templeInvincible: 0, templeTriggeredThisRun: false,
   nextObstacleAt: 45, nextCoinAt: 22, nextPowerAt: 150, nextSkyCoinAt: 0,
   nextTempleAt: TEMPLE_FIRST_AT, templeActive: false, templeTriggeredHere: false,
+  skyTempleActive: false, skyTempleAt: TEMPLE_FIRST_AT, skyTempleVis: 0, skyAnnounced: false,
   animTime: 0, shake: 0, hintShown: false, coinPop: 0,
   // live-checkpoint banking (coins/distance saved during the run, never double-counted)
   bankedCoins: 0, bankedDistance: 0, runStartBest: 0, bankedThisRun: false, checkpointTimer: 0,
@@ -365,10 +376,12 @@ function resetRun() {
     templeInvincible: 0, templeTriggeredThisRun: false,
     nextObstacleAt: 48, nextCoinAt: 26, nextPowerAt: 170, nextSkyCoinAt: 0,
     nextTempleAt: TEMPLE_FIRST_AT, templeActive: false, templeTriggeredHere: false,
+  skyTempleActive: false, skyTempleAt: TEMPLE_FIRST_AT, skyTempleVis: 0, skyAnnounced: false,
     bankedCoins: 0, bankedDistance: 0, runStartBest: profile.highScore, bankedThisRun: false, checkpointTimer: 0,
   });
   G.effects = { jetpack: 0, magnet: 0, shield: 0, sneakers: 0, multiplier: 0 };
   temple.visible = false; temple.position.set(0, 0, SPAWN_Z);
+  skyTemple.group.visible = false;
   hoverboardMesh.visible = false;
   jetpack.group.visible = false;
   shieldBubble.visible = false;
@@ -453,6 +466,45 @@ function gameOver(ob) {
     if (state !== 'gameover') return;
     // leave the crashed KING posed behind the panel; reset on next run
   }, 950);
+}
+
+// ------------------------------------------------------------------ temple sky appearance (cinematic, non-interactive)
+/** Drive the celestial Mandir vision from run distance: smoothstep reveal
+ *  over the first 45% of the 250 m lead-in, a steady hold while KING
+ *  approaches and passes the real Mandir, then a gentle rise-and-dissolve
+ *  over SKY_TEMPLE_EXIT metres. Outside 'playing' it simply fades out. */
+function updateSkyTemple(dt) {
+  const sky = skyTemple;
+  let reveal = 1, exit = 0, vis = G.skyTempleVis;
+  if (G.skyTempleActive && state === 'playing') {
+    reveal = smooth(1 - (G.skyTempleAt - G.distance) / (SKY_TEMPLE_LEAD * 0.45));
+    exit = smooth((G.distance - G.skyTempleAt) / SKY_TEMPLE_EXIT);
+    vis = reveal * (1 - exit);
+    G.skyTempleVis = vis;
+    if (exit >= 1) G.skyTempleActive = false;
+  } else {
+    // inactive / paused-out / dying: dissolve whatever remains, then hide
+    G.skyTempleVis = Math.max(0, G.skyTempleVis - dt * 0.8);
+    vis = G.skyTempleVis;
+  }
+  sky.group.visible = vis > 0.01;
+  if (!sky.group.visible) return;
+  const bob = Math.sin(G.time * 0.7) * 0.3;
+  sky.group.position.set(
+    8.5 + (1 - reveal) * 3.0 - exit * 1.5,
+    12.5 + (1 - reveal) * 4.0 + exit * 4.5 + bob,
+    -44 + exit * 5);
+  sky.group.scale.setScalar(0.66 + 0.24 * reveal); // majestic but never cropping awkwardly on portrait phones
+  sky.group.rotation.y = -0.32 + Math.sin(G.time * 0.18) * 0.035;
+  for (const m of sky.mats) m.opacity = (m.userData.baseOpacity ?? 1) * vis;
+  sky.goldMat.emissiveIntensity = 0.32 + 0.16 * vis + 0.07 * Math.sin(G.time * 2.1);
+  sky.rayMat.opacity = 0.13 * vis * (0.85 + 0.15 * Math.sin(G.time * 1.4));
+  sky.haloMat.opacity = 0.30 * vis;
+  sky.cloudMat.opacity = 0.55 * vis;
+  sky.particleMat.opacity = 0.9 * vis;
+  sky.particles.rotation.y += dt * 0.06;
+  sky.ringGroup.rotation.z += dt * 0.22;
+  sky.clouds.position.x = Math.sin(G.time * 0.11) * 0.5;
 }
 
 // ------------------------------------------------------------------ temple event
@@ -1028,6 +1080,15 @@ function updatePlaying(dt) {
     G.nextSkyCoinAt = G.distance + 16;
   }
 
+  // celestial sky appearance begins well before the Mandir (cinematic only)
+  if (!G.skyTempleActive && !G.skyAnnounced && G.distance >= G.nextTempleAt - SKY_TEMPLE_LEAD) {
+    G.skyTempleActive = true; G.skyTempleAt = G.nextTempleAt; G.skyAnnounced = true;
+    toast('🔱 The Someshwarnath Mandir graces the sky…', 2800);
+  } else if (!G.skyTempleActive && G.skyAnnounced && G.distance >= G.nextTempleAt - SKY_TEMPLE_LEAD && G.distance < G.nextTempleAt) {
+    G.skyTempleActive = true; G.skyTempleAt = G.nextTempleAt; // repeat visits after the first loop
+  }
+  updateSkyTemple(dt);
+
   // temple scheduling: geometry appears ahead; event fires exactly as player reaches it
   if (!G.templeActive && G.distance >= G.nextTempleAt - 112) {
     G.templeActive = true; G.templeTriggeredHere = false;
@@ -1145,6 +1206,9 @@ function updateCamera(dt) {
     ty = jet ? 8.4 : 4.45 + aspectPull * 0.35 + G.playerY * 0.3;
     tz = jet ? 9.2 : 6.7 + aspectPull;
     lx = G.playerX * 0.82; ly = (jet ? 6.2 : 1.35 + G.playerY * 0.6); lz = -9;
+    // gentle cinematic lift toward the celestial Mandir while it graces the sky
+    const sv = G.skyTempleVis || 0;
+    if (sv > 0.01) { const k = jet ? 0.35 : 1; lx += 1.15 * sv * k; ly += 1.05 * sv * k; ty += 0.18 * sv * k; }
   }
   const k = state === 'menu' ? 2.2 : 5.2;
   camera.position.x = damp(camera.position.x, tx, k, dt);
@@ -1204,6 +1268,7 @@ function animate(now) {
     const sp = effSpeed() * 0.25;
     environment.update(dt, sp, G.templeActive ? temple.position.z : null);
     if (G.templeActive) temple.position.z += sp * dt;
+    updateSkyTemple(dt); // divine vision dissolves as the run ends
   } else if (state === 'menu' || state === 'loading') {
     environment.update(dt, 0.35, null); // near-still showcase backdrop: KING idles in the menu
     environment.arch.visible = false; // the arch passes overhead at run start, not through the menu camera
@@ -1241,7 +1306,7 @@ async function boot() {
   show('menu', true);
   requestAnimationFrame(animate);
   // debug/testing handle (no cheat features exposed in UI)
-  window.__ARERAJ__ = { get state() { return state; }, G, profile, audio, startRun, activateBoard, triggerTempleEvent, doJump, doSlide, moveLane, temple, obstacles, coins, powerups, perf, king, simStep: SIM_STEP, updateGovernor, applyPerfLevel };
+  window.__ARERAJ__ = { get state() { return state; }, G, profile, audio, startRun, activateBoard, triggerTempleEvent, doJump, doSlide, moveLane, temple, obstacles, coins, powerups, perf, king, skyTemple, simStep: SIM_STEP, updateGovernor, applyPerfLevel };
 }
 boot().catch(err => {
   console.error(err);
