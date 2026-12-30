@@ -49,7 +49,8 @@ audio = new AudioManager(profile, setAudioStatus);
 
 // ------------------------------------------------------------------ three setup
 const container = $('scene-container');
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+const _bootLow = profile.settings.quality === 'low' || (profile.settings.quality === 'auto' && isLowEnd());
+const renderer = new THREE.WebGLRenderer({ antialias: !_bootLow, powerPreference: 'high-performance' });
 renderer.shadowMap.enabled = true;
 // PCFSoft on strong devices; cheaper PCF on known low-end (set once at creation)
 renderer.shadowMap.type = (profile.settings.quality === 'low' || profile.settings.quality === 'medium' || (profile.settings.quality === 'auto' && isLowEnd()))
@@ -795,6 +796,8 @@ function syncAudioUI() {
 }
 function wireUI() {
   refreshProfileUI(); syncAudioUI();
+  const perfChk = $('chk-perf');
+  if (perfChk) { perfChk.checked = !!profile.settings.perfPanel; perfChk.onchange = () => { profile.setSetting('perfPanel', perfChk.checked); _perfPanelAcc = 0.5; }; }
   $('sel-quality').value = profile.settings.quality;
   $('btn-play').onclick = () => { audio.unlock(); startRun(); };
   $('btn-restart-go').onclick = () => { audio.unlock(); startRun(); };
@@ -869,8 +872,48 @@ function applyQuality() {
   else if (q === 'medium') { perf.basePR = Math.min(dpr, 1.5); perf.baseShadow = 1024; }
   else if (q === 'auto' && isLowEnd()) { perf.basePR = Math.min(dpr, 1.35); perf.baseShadow = 1024; }
   else { perf.basePR = Math.min(dpr, 2); perf.baseShadow = 2048; }
+  dustPoints.visible = q !== 'low' && !(q === 'auto' && isLowEnd()); // LOW preset: no dust particles
   perf.runTime = 0; perf.cooldown = 0; perf.goodWindows = 0; perf.frames = 0; perf.elapsed = 0;
   applyPerfLevel(0);
+}
+// ---- Rolling frame-time measurement + developer perf panel ----------------
+// Preallocated ring buffer (no per-frame allocation). The panel reads REAL
+// values only: smoothed FPS from measured frame times, and Three.js
+// renderer.info (draw calls / triangles / geometries / textures / programs)
+// from the last completed render. Nothing is faked or hardcoded.
+const FS_N = 180;
+const _frameTimes = new Float32Array(FS_N);
+let _fsIdx = 0, _fsCount = 0, _fsSum = 0;
+function pushFrameMs(ms) {
+  if (_fsCount >= FS_N) _fsSum -= _frameTimes[_fsIdx]; else _fsCount++;
+  _frameTimes[_fsIdx] = ms; _fsSum += ms; _fsIdx = (_fsIdx + 1) % FS_N;
+}
+function frameStats() {
+  if (!_fsCount) return { avg: 0, worst: 0 };
+  let worst = 0;
+  for (let i = 0; i < FS_N; i++) { const v = _frameTimes[i]; if (v > worst) worst = v; }
+  return { avg: _fsSum / _fsCount, worst };
+}
+const perfPanelEl = $('perf-panel');
+let _perfPanelAcc = 0, _perfPanelShown = false;
+function _fmtTris(n) { return n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n); }
+function updatePerfPanel(dt) {
+  const on = !!profile.settings.perfPanel;
+  if (on !== _perfPanelShown) { _perfPanelShown = on; if (perfPanelEl) perfPanelEl.classList.toggle('hidden', !on); }
+  if (!on || !perfPanelEl) return;
+  _perfPanelAcc += dt;
+  if (_perfPanelAcc < 0.5) return; // DOM writes at 2 Hz max — no layout churn in the hot loop
+  _perfPanelAcc = 0;
+  const fs = frameStats();
+  const fps = fs.avg > 0 ? Math.round(1000 / fs.avg) : 0;
+  const info = renderer.info || {};
+  const rd = info.render || {}, mem = info.memory || {};
+  const progs = Array.isArray(info.programs) ? info.programs.length : 0;
+  const tier = String(profile.settings.quality || 'auto').toUpperCase();
+  perfPanelEl.textContent =
+    '📊 ' + fps + ' FPS • ' + fs.avg.toFixed(1) + 'ms avg • worst ' + fs.worst.toFixed(0) + 'ms\n' +
+    'tier ' + tier + ' • draws ' + (rd.calls || 0) + ' • tris ' + _fmtTris(rd.triangles || 0) + '\n' +
+    'geo ' + (mem.geometries || 0) + ' • tex ' + (mem.textures || 0) + ' • programs ' + progs;
 }
 function updateGovernor(rawDt) {
   // Sample every rAF callback (menu included) so the display refresh rate is
@@ -1344,12 +1387,15 @@ function updateCamera(dt) {
 // ------------------------------------------------------------------ main loop
 let lastNow = performance.now();
 let simAcc = 0; // fixed-step accumulator (see SIM_STEP)
+let useSetAnimationLoop = false; // renderer.setAnimationLoop when available (XR-friendly, vsync-aligned)
 function animate(now) {
-  requestAnimationFrame(animate);
+  if (!useSetAnimationLoop) requestAnimationFrame(animate);
   const rawDt = (now - lastNow) / 1000;
   let dt = Math.min(SIM_MAX_FRAME, rawDt); // render/animation delta (clamped anti-spiral)
   lastNow = now;
   frameCount++;
+  if (rawDt > 0 && rawDt < 0.25) pushFrameMs(rawDt * 1000);
+  updatePerfPanel(rawDt > 0 && rawDt < 1 ? rawDt : 0);
   updateGovernor(rawDt);
   if (state === 'paused') {
     if (needsRender) { renderer.render(scene, camera); needsRender = false; }
@@ -1362,6 +1408,7 @@ function animate(now) {
     if (needsRender || frameCount % 60 === 0) { renderer.render(scene, camera); needsRender = false; }
     return;
   }
+  if (typeof document !== 'undefined' && document.hidden) return; // never render an invisible tab
   G.time += dt;
 
   if (state === 'playing') {
@@ -1402,6 +1449,10 @@ function animate(now) {
 // ------------------------------------------------------------------ boot
 async function boot() {
   const setLoad = (pct, txt) => { $('load-fill').style.width = pct + '%'; if (txt) $('load-text').textContent = txt; };
+  try {
+    const loc = (typeof window !== 'undefined' && window.location) ? window.location : location;
+    if (new URLSearchParams(loc.search || '').get('perf') === '1') profile.setSetting('perfPanel', true);
+  } catch (e) {}
   wireUI();
   applyQuality();
   onResize();
@@ -1421,7 +1472,11 @@ async function boot() {
   state = 'menu';
   show('loading', false);
   show('menu', true);
-  requestAnimationFrame(animate);
+  // Precompile every shader once up front so the first reveal/vehicle swap
+  // never hitches on a cold program compile.
+  if (typeof renderer.compile === 'function') { try { renderer.compile(scene, camera); } catch (e) { /* first-frame compile remains as fallback */ } }
+  if (typeof renderer.setAnimationLoop === 'function') { useSetAnimationLoop = true; renderer.setAnimationLoop(animate); }
+  else requestAnimationFrame(animate);
   // debug/testing handle (no cheat features exposed in UI)
   window.__ARERAJ__ = { get state() { return state; }, G, profile, audio, startRun, activateBoard, triggerTempleEvent, doJump, doSlide, moveLane, temple, obstacles, coins, powerups, perf, king, skyTemple, simStep: SIM_STEP, updateGovernor, applyPerfLevel };
 }

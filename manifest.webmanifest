@@ -1,0 +1,14 @@
+{
+  "name": "KING RUNNER",
+  "short_name": "King Runner",
+  "description": "ARERAJ RUNNER — KING sprints the real Areraj main road past the Someshwarnath Mandir. A 3D endless runner.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#10243e",
+  "background_color": "#0d1b2c",
+  "icons": [
+    { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

@@ -147,6 +147,7 @@ export function noiseTexture({ size = 256, base = '#8a8a86', blotches = null, gr
       }
     }
     const t = new THREE.CanvasTexture(c);
+    t.anisotropy = 4; // grazing-angle ground stays stable (cheap, no extra draws)
     t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
     return t;
   } catch (e) { return null; }
