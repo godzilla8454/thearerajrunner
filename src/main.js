@@ -27,6 +27,12 @@ const SPAWN_Z = -132;
 const TEMPLE_FIRST_AT = 320;      // metres — Someshwarnath Mandir position on the route
 const TEMPLE_REPEAT_EVERY = 850;  // looped Areraj-style blocks beyond it
 const START_SPEED = 11, MAX_SPEED = 30;
+// Fixed simulation step: physics/gameplay always advance in 1/240 s ticks
+// (accumulated from the real frame delta), so speed, jump arcs, timers and
+// collisions play identically on 30/60/120/240 Hz displays. Rendering still
+// happens once per requestAnimationFrame — i.e. at the display's own refresh
+// rate, up to 240 Hz — and simply draws the latest simulation state.
+const SIM_STEP = 1 / 240, SIM_MAX_FRAME = 0.1, SIM_MAX_STEPS = 24;
 
 // ------------------------------------------------------------------ profile / audio
 const profile = new GuestProfile();
@@ -691,7 +697,7 @@ function isLowEnd() {
 // shadows; struggling devices step down resolution, then shadow size, then
 // shadows off — and step back up when headroom returns. This is what holds
 // ~60 FPS on low-end Android without statically downgrading the visuals.
-const perf = { level: 0, basePR: 1, baseShadow: 2048, frames: 0, elapsed: 0, runTime: 0, cooldown: 0, goodWindows: 0 };
+const perf = { level: 0, basePR: 1, baseShadow: 2048, frames: 0, elapsed: 0, runTime: 0, cooldown: 0, goodWindows: 0, fps: 0, detectedHz: 0, targetFps: 240 };
 function applyPerfLevel(level) {
   perf.level = clamp(level, 0, 4);
   const pr = perf.level === 0 ? perf.basePR
@@ -718,16 +724,35 @@ function applyQuality() {
   applyPerfLevel(0);
 }
 function updateGovernor(rawDt) {
-  if (state !== 'playing' || rawDt > 0.25) { // ignore tab-switch / huge hitch samples
-    if (state !== 'playing') { perf.runTime = 0; perf.frames = 0; perf.elapsed = 0; }
+  // Sample every rAF callback (menu included) so the display refresh rate is
+  // detected automatically — up to the 240 Hz target. requestAnimationFrame
+  // already fires at the panel's refresh rate; we never force a rate the
+  // hardware cannot sustain, the governor below only trades pixel
+  // ratio/shadows for a *stable* frame rate.
+  if (!(rawDt > 0) || rawDt > 0.25) { // ignore tab-switch / huge hitch samples
+    perf.frames = 0; perf.elapsed = 0;
+    if (state !== 'playing') perf.runTime = 0;
     return;
   }
-  perf.runTime += rawDt; perf.frames++; perf.elapsed += rawDt;
+  perf.frames++; perf.elapsed += rawDt;
   if (perf.elapsed < 1) return;
-  const fps = perf.frames / perf.elapsed;
+  const windowSec = perf.elapsed;
+  const fps = perf.frames / windowSec;
   perf.frames = 0; perf.elapsed = 0;
+  perf.fps = fps;
+  if (fps >= 50) { // snap to a standard refresh rate when close (60/120/144/240…)
+    const standards = [60, 75, 90, 120, 144, 165, 240, 360];
+    let best = standards[0], bestDiff = Infinity;
+    for (const hz of standards) { const d = Math.abs(hz - fps); if (d < bestDiff) { bestDiff = d; best = hz; } }
+    perf.detectedHz = Math.min(240, bestDiff / fps <= 0.12 ? best : Math.round(fps));
+  }
+  if (state !== 'playing') { perf.runTime = 0; perf.goodWindows = 0; return; }
+  perf.runTime += windowSec;
   if (perf.runTime < 2.5) return;                    // warm-up: load-in, first coins, etc.
   if (perf.cooldown > 0) { perf.cooldown--; return; } // at most one step / 2 s
+  // Step down only below a stable-smooth floor (≈50 FPS at any refresh rate —
+  // a 240 Hz panel rendering a stable 120 is left at full quality), and back
+  // up after sustained headroom. Never chases 240 on hardware that can't.
   if (fps < 50 && perf.level < 4) {
     applyPerfLevel(perf.level + 1);
     perf.cooldown = 1; perf.goodWindows = 0;
@@ -783,7 +808,11 @@ function animateGodzilla(dt, worldSpeed) {
     g.armL.rotation.x = damp(g.armL.rotation.x, -0.85, 10, dt); // holding straps
     g.armR.rotation.x = damp(g.armR.rotation.x, -0.85, 10, dt);
     g.head.rotation.x = damp(g.head.rotation.x, -0.15, 8, dt);
-    jetpack.flames.forEach((f, i) => { f.scale.y = 0.8 + Math.random() * 0.7; f.scale.x = f.scale.z = 0.85 + Math.random() * 0.3; });
+    // Deterministic flicker (time-based) so flame motion is identical at any Hz
+    jetpack.flames.forEach((f, i) => {
+      f.scale.y = 1.05 + 0.28 * Math.sin(t * 43 + i * 2.4) + 0.12 * Math.sin(t * 71 + i * 1.3);
+      f.scale.x = f.scale.z = 0.95 + 0.14 * Math.sin(t * 37 + i * 1.7);
+    });
   } else if (sliding) {
     // Fitted slide pose (measured bounding box): body leaned back, sunk low,
     // legs extended low-forward, head ducked — head-top ≈1.78 m clears the
@@ -797,7 +826,7 @@ function animateGodzilla(dt, worldSpeed) {
     g.armL.rotation.x = damp(g.armL.rotation.x, -0.55, 12, dt);
     g.armR.rotation.x = damp(g.armR.rotation.x, -0.35, 12, dt);
     g.head.rotation.x = damp(g.head.rotation.x, -0.75, 12, dt);
-    if (Math.random() < 0.3) burst(G.playerX + rand(-0.3, 0.3), 0.1, 0.7, 0xd9c9a3, 1, 1.2);
+    if (Math.random() < dt * 18) burst(G.playerX + rand(-0.3, 0.3), 0.1, 0.7, 0xd9c9a3, 1, 1.2); // rate-independent: ~18 dust/s at any Hz
   } else if (airborne) {
     const rising = G.vy > 0;
     g.body.rotation.x = damp(g.body.rotation.x, rising ? -0.12 : 0.22, 10, dt);
@@ -1067,7 +1096,9 @@ function updateCamera(dt) {
   let sx = 0, sy = 0;
   if (state === 'playing') { sx = Math.sin(G.time * 0.9) * 0.06; sy = Math.cos(G.time * 1.3) * 0.04; }
   if (G.shake > 0.01) {
-    sx += rand(-1, 1) * G.shake * 0.35; sy += rand(-1, 1) * G.shake * 0.3;
+    // Time-based pseudo-noise (same shake character at 30–240 Hz, no per-frame RNG)
+    sx += (Math.sin(G.time * 91.7) + Math.sin(G.time * 47.3) * 0.6) * G.shake * 0.16;
+    sy += (Math.sin(G.time * 83.1 + 2.0) + Math.cos(G.time * 53.9) * 0.6) * G.shake * 0.14;
     G.shake = Math.max(0, G.shake - dt * 1.6);
   }
   camera.lookAt(lx + sx, ly + sy, lz);
@@ -1075,10 +1106,11 @@ function updateCamera(dt) {
 
 // ------------------------------------------------------------------ main loop
 let lastNow = performance.now();
+let simAcc = 0; // fixed-step accumulator (see SIM_STEP)
 function animate(now) {
   requestAnimationFrame(animate);
   const rawDt = (now - lastNow) / 1000;
-  let dt = Math.min(0.05, rawDt);
+  let dt = Math.min(SIM_MAX_FRAME, rawDt); // render/animation delta (clamped anti-spiral)
   lastNow = now;
   frameCount++;
   updateGovernor(rawDt);
@@ -1096,7 +1128,19 @@ function animate(now) {
   G.time += dt;
 
   if (state === 'playing') {
-    updatePlaying(dt);
+    // Fixed-step simulation: advance gameplay in exact 1/240 s ticks fed by
+    // the real frame delta, so physics/timers/collisions are identical at
+    // 30, 60, 120 and 240 FPS (one tick per frame on a 240 Hz panel, several
+    // ticks on slower panels). Excess time beyond the step cap is dropped
+    // instead of spiralling (standard anti-spiral guard).
+    simAcc += dt;
+    let steps = 0;
+    while (simAcc >= SIM_STEP && steps < SIM_MAX_STEPS && state === 'playing') {
+      updatePlaying(SIM_STEP);
+      simAcc -= SIM_STEP;
+      steps++;
+    }
+    if (state !== 'playing' || steps >= SIM_MAX_STEPS) simAcc = 0;
   } else if (state === 'dying') {
     G.dieTimer -= dt;
     const sp = effSpeed() * 0.25;
@@ -1139,7 +1183,7 @@ async function boot() {
   show('menu', true);
   requestAnimationFrame(animate);
   // debug/testing handle (no cheat features exposed in UI)
-  window.__ARERAJ__ = { get state() { return state; }, G, profile, audio, startRun, activateBoard, triggerTempleEvent, doJump, doSlide, moveLane, temple, obstacles, coins, powerups, perf };
+  window.__ARERAJ__ = { get state() { return state; }, G, profile, audio, startRun, activateBoard, triggerTempleEvent, doJump, doSlide, moveLane, temple, obstacles, coins, powerups, perf, simStep: SIM_STEP, updateGovernor, applyPerfLevel };
 }
 boot().catch(err => {
   console.error(err);
