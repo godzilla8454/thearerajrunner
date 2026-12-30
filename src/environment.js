@@ -246,14 +246,14 @@ function buildSegment(seed) {
 
   // ground clutter collected by the kerbs + undergrowth at walls (never on the road)
   const clutterGeo = GEO_ENV.unitSphere;
+  const clutterXforms = []; // stones collected into ONE InstancedMesh per segment (1 draw call)
   [-1, 1].forEach(side => {
     for (let i = 0; i < 4; i++) {
-      const st = new THREE.Mesh(clutterGeo, rand() > 0.5 ? MATS.walk : MATS.field);
       const sc = 0.1 + rand() * 0.22;
-      st.scale.set(sc, sc * 0.42, sc * (0.7 + rand() * 0.6));
-      st.position.set(side * (5.9 + rand() * 1.5), 0.1, (rand() - 0.5) * SEG_LEN * 0.9);
-      st.rotation.y = rand() * Math.PI;
-      st.castShadow = false; st.receiveShadow = true; roadG.add(st);
+      clutterXforms.push({
+        x: side * (5.9 + rand() * 1.5), y: 0.1, z: (rand() - 0.5) * SEG_LEN * 0.9,
+        sx: sc, sy: sc * 0.42, sz: sc * (0.7 + rand() * 0.6), ry: rand() * Math.PI,
+      });
     }
     for (let i = 0; i < 2; i++) { // low bushes masking trunk/wall feet
       const bu = new THREE.Mesh(clutterGeo, rand() > 0.5 ? MATS.leafA : MATS.leafB);
@@ -269,6 +269,17 @@ function buildSegment(seed) {
       dr.receiveShadow = true; roadG.add(dr);
     }
   });
+  if (clutterXforms.length) {
+    const inst = new THREE.InstancedMesh(clutterGeo, MATS.walk, clutterXforms.length);
+    const dummy = new THREE.Object3D();
+    clutterXforms.forEach((t, i) => {
+      dummy.position.set(t.x, t.y, t.z); dummy.rotation.set(0, t.ry, 0); dummy.scale.set(t.sx, t.sy, t.sz);
+      dummy.updateMatrix(); inst.setMatrixAt(i, dummy.matrix);
+    });
+    inst.instanceMatrix.needsUpdate = true;
+    inst.receiveShadow = true; inst.castShadow = false;
+    roadG.add(inst);
+  }
 
   // buildings both sides (2 each, sometimes 1 + tree)
   const sides = [[-1, leftG], [1, rightG]];

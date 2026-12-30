@@ -30,7 +30,7 @@ const DEFAULTS = () => ({
     bgmMuted: false,
     mahadevVolume: 85,   // 0-100
     mahadevMuted: false,
-    quality: 'auto',     // auto | high | low
+    quality: 'auto',     // auto | high | medium | low
   },
 });
 

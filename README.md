@@ -1,6 +1,6 @@
-# ARERAJ RUNNER 👑
+# KING RUNNER 👑 — ARERAJ RUNNER
 
-**A complete, playable 3D endless runner** — KING, the action hero, sprinting down the real Areraj main road in Motihari, Bihar, dodging Indian traffic, collecting coins, and receiving Mahadev's blessing at the **Someshwarnath Mandir**.
+**A complete, playable 3D endless runner** (title screen: **KING RUNNER**; formerly billed as ARERAJ RUNNER) — KING, the action hero, sprinting down the real Areraj main road in Motihari, Bihar, dodging Indian traffic, collecting coins, and receiving Mahadev's blessing at the **Someshwarnath Mandir**.
 
 - **Start:** 26.551044, 84.641535 (Areraj) · **Landmark:** Someshwarnath Mahadev Mandir & its pond
 - **Platforms:** Android Chrome first (portrait, swipe), PC browsers too (keyboard)
@@ -74,10 +74,13 @@ src/profile.js      Guest ID + localStorage save/load/reset
 lib/three.module.min.js  Three.js r160 (vendored, MIT — see lib/THREE-LICENSE.txt)
 audio/              Optional owner-supplied mp3 overrides (see audio/README.txt)
 MAP_NOTES.md        Map honesty sheet: verified references vs. missing GIS data
+MIGRATION_PLAN.md   Three.js migration audit, plan, architecture and verification checklist
 ```
 
 ## 🔊 Volumes & saves
-Music and Mahadev volumes (and mutes) persist in the guest profile. Quality setting: Auto / High / Low — Auto caps resolution & shadows on low-end Android.
+Music and Mahadev volumes (and mutes) persist in the guest profile. Quality setting: **Auto / High / Medium / Low** — Auto caps resolution & shadows on low-end Android; the governor then steps around your tier.
+
+📋 Migration audit & plan (what was preserved/adapted/replaced, architecture, verification): see [`MIGRATION_PLAN.md`](MIGRATION_PLAN.md).
 
 ## ⚡ Performance optimizations
 Visuals and features are unchanged; the work targets CPU/GPU load so low-end Android holds a steadier frame rate:
