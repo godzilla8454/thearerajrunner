@@ -52,7 +52,7 @@ const container = $('scene-container');
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.shadowMap.enabled = true;
 // PCFSoft on strong devices; cheaper PCF on known low-end (set once at creation)
-renderer.shadowMap.type = (profile.settings.quality === 'low' || (profile.settings.quality === 'auto' && isLowEnd()))
+renderer.shadowMap.type = (profile.settings.quality === 'low' || profile.settings.quality === 'medium' || (profile.settings.quality === 'auto' && isLowEnd()))
   ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -861,11 +861,14 @@ function applyPerfLevel(level) {
   onResize();
 }
 function applyQuality() {
+  // Low / Medium / High tiers (Auto picks by device class); the governor then
+  // steps pixel ratio and shadow size around whichever tier was chosen.
   const q = profile.settings.quality;
-  const low = q === 'low' || (q === 'auto' && isLowEnd());
   const dpr = window.devicePixelRatio || 1;
-  perf.basePR = q === 'high' ? Math.min(dpr, 2) : low ? Math.min(dpr, 1.35) : Math.min(dpr, 2);
-  perf.baseShadow = low ? 1024 : 2048;
+  if (q === 'low') { perf.basePR = Math.min(dpr, 1.25); perf.baseShadow = 1024; }
+  else if (q === 'medium') { perf.basePR = Math.min(dpr, 1.5); perf.baseShadow = 1024; }
+  else if (q === 'auto' && isLowEnd()) { perf.basePR = Math.min(dpr, 1.35); perf.baseShadow = 1024; }
+  else { perf.basePR = Math.min(dpr, 2); perf.baseShadow = 2048; }
   perf.runTime = 0; perf.cooldown = 0; perf.goodWindows = 0; perf.frames = 0; perf.elapsed = 0;
   applyPerfLevel(0);
 }
@@ -1085,7 +1088,9 @@ function animateKing(dt, worldSpeed) {
   if (state === 'playing') {
     g.body.rotation.z = damp(g.body.rotation.z, clamp((LANE_X[G.lane] - G.playerX) * 0.16, -0.3, 0.3), 10, dt);
     const running = G.grounded && !jet && !sliding && G.landTimer <= 0;
-    if (!running || G.boardActive) g.body.rotation.y = damp(g.body.rotation.y, 0, 10, dt);
+    const turnYaw = clamp((LANE_X[G.lane] - G.playerX) * 0.14, -0.22, 0.22); // turns into the lane change
+    const yawTarget = ((running && !G.boardActive) ? Math.sin(G.animTime * 2) * 0.05 : 0) + turnYaw;
+    g.body.rotation.y = damp(g.body.rotation.y, yawTarget, 10, dt);
   }
   // shield bubble pulse / temple aura spin (unchanged power-up FX)
   if (shieldBubble.visible) {
