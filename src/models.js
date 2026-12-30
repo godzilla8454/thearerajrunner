@@ -91,7 +91,7 @@ export function stripeTexture() {
   const c = document.createElement('canvas'); c.width = 256; c.height = 64;
   const g = c.getContext('2d');
   g.fillStyle = '#f5f0e6'; g.fillRect(0, 0, 256, 64);
-  g.fillStyle = '#e85d1f';
+  g.fillStyle = '#ff7a1a';
   for (let x = -64; x < 300; x += 64) { g.beginPath(); g.moveTo(x, 64); g.lineTo(x + 32, 0); g.lineTo(x + 64, 0); g.lineTo(x + 32, 64); g.fill(); }
   _stripeTex = new THREE.CanvasTexture(c); _stripeTex.wrapS = THREE.RepeatWrapping; _stripeTex.colorSpace = THREE.SRGBColorSpace;
   return _stripeTex;
@@ -107,7 +107,7 @@ export function stripeTexture() {
 export const KING_BODY_Y = 0.96;
 export function buildKing() {
   const SKIN = 0xb97a52, HAIR = 0x17130f, BEARD = 0x2a2019;
-  const JACKET = 0x182235, JACKET_D = 0x0d1420, SHIRT = 0xf2ead9, GOLD = 0xffb52e;
+  const JACKET = 0x1d3f73, JACKET_D = 0x14294d, SHIRT = 0xf2ead9, GOLD = 0xffb52e;
   const PANTS = 0x252b33, PANTS_D = 0x171c22, WHITE = 0xf5f2ea, ORANGE = 0xff6a1a;
   const root = new THREE.Group();
   const body = new THREE.Group();
@@ -420,8 +420,8 @@ export function buildCoin() {
   const g = new THREE.Group();
   if (!_coinGeo) {
     _coinGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.09, 20);
-    _coinMat = new THREE.MeshStandardMaterial({ color: 0xffc933, metalness: 0.75, roughness: 0.28, emissive: 0x8a5f00, emissiveIntensity: 0.35 });
-    const coinTex = makeTextTexture(['₹'], { w: 128, h: 128, bg: '#ffc933', fg: '#8a5f00', fontPx: 84 });
+    _coinMat = new THREE.MeshStandardMaterial({ color: 0xffd23e, metalness: 0.7, roughness: 0.22, emissive: 0xa86f00, emissiveIntensity: 0.55 });
+    const coinTex = makeTextTexture(['₹'], { w: 128, h: 128, bg: '#ffd23e', fg: '#8a5f00', fontPx: 84 });
     _coinFaceGeo = new THREE.CircleGeometry(0.30, 20);
     _coinFaceMat = new THREE.MeshStandardMaterial({ map: coinTex, roughness: 0.4, metalness: 0.4 });
   }
@@ -500,10 +500,10 @@ export function buildPowerup(type) {
 // road and temple, exactly as photographed. Origin = road centre at temple z.
 export function buildSomeshwarnathTemple() {
   const g = new THREE.Group();
-  const PINK = 0xf2a7bc, PINK_D = 0xe28aa5, GOLD = 0xf2b32c, WHITE = 0xf7f1e6;
+  const PINK = 0xffabc2, PINK_D = 0xf28bb0, GOLD = 0xf7bc2e, WHITE = 0xfff6e8; // brighter temple pink/gold
 
   // --- pond (sarovar) with ghat steps, between road and temple
-  const pond = new THREE.Mesh(new THREE.PlaneGeometry(24, 17), new THREE.MeshStandardMaterial({ color: 0x5f8f7a, roughness: 0.15, metalness: 0.35 }));
+  const pond = new THREE.Mesh(new THREE.PlaneGeometry(24, 17), new THREE.MeshStandardMaterial({ color: 0x4fb3a9, roughness: 0.12, metalness: 0.4, emissive: 0x0d4d44, emissiveIntensity: 0.3 }));
   pond.rotation.x = -Math.PI / 2; pond.position.set(17.5, 0.06, 0); pond.receiveShadow = true; g.add(pond);
   for (let i = 0; i < 3; i++) box(g, 1.1, 0.22, 17.5, 0xd8cfbc, 6.2 + i * 1.05, 0.12 + i * 0.18, 0); // steps down to water
   box(g, 24.6, 0.18, 17.6, 0xcfc4ab, 17.5, -0.05, 0, { cast: false }); // pond rim base (top below waterline)
