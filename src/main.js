@@ -49,7 +49,26 @@ audio = new AudioManager(profile, setAudioStatus);
 
 // ------------------------------------------------------------------ three setup
 const container = $('scene-container');
-const _bootLow = profile.settings.quality === 'low' || (profile.settings.quality === 'auto' && isLowEnd());
+// ---- Real GPU tier (Android repair) ---------------------------------------
+// UA/memory heuristics misjudge weak GPUs (Mali-G57 phones report 8 cores).
+// Ask the GPU itself via WEBGL_debug_renderer_info (throws away the probe
+// context immediately). Weak mobile GPUs start Auto lighter; the governor
+// still steps UP when measured headroom is real. Never force-fed either way.
+const _gpu = (() => {
+  try {
+    const c = document.createElement('canvas');
+    const gl = c.getContext('webgl2') || c.getContext('webgl');
+    if (!gl) return { str: '', weak: false, short: 'GPU ?' };
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const str = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : (gl.getParameter(gl.RENDERER) || ''));
+    const lose = gl.getExtension('WEBGL_lose_context');
+    if (lose) lose.loseContext();
+    const weak = /Mali-(G3\d|G5\d|T\d)|Adreno [3-6]\d\d|PowerVR (GE8|GX7|SGX)/i.test(str);
+    const m = str.match(/Mali-G\d+|Mali-T\d+|Adreno \d+|PowerVR [A-Za-z0-9]+/i);
+    return { str, weak, short: m ? m[0] : 'GPU ?' };
+  } catch (e) { return { str: '', weak: false, short: 'GPU ?' }; }
+})();
+const _bootLow = profile.settings.quality === 'low' || profile.settings.quality === 'medium' || (profile.settings.quality === 'auto' && (isLowEnd() || _gpu.weak));
 const renderer = new THREE.WebGLRenderer({ antialias: !_bootLow, powerPreference: 'high-performance' });
 renderer.shadowMap.enabled = true;
 // PCFSoft on strong devices; cheaper PCF on known low-end (set once at creation)
@@ -734,27 +753,38 @@ function doSlide() {
 
 // ------------------------------------------------------------------ input
 let pDown = null, lastTapAt = 0;
+const SWIPE_MIN = 22; // px — fires mid-swipe on pointermove (finger still down), not on lift
+function _fireSwipe(dx, dy) {
+  if (state !== 'playing') return;
+  if (Math.abs(dx) > Math.abs(dy)) moveLane(dx > 0 ? 1 : -1);
+  else if (dy < 0) doJump();
+  else doSlide();
+}
 container.addEventListener('pointerdown', e => {
-  pDown = { x: e.clientX, y: e.clientY, t: performance.now() };
+  if (pDown) return; // primary pointer only — a second finger never hijacks the gesture
+  pDown = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), fired: false };
   audio.unlock();
 });
-container.addEventListener('pointerup', e => {
-  if (!pDown) return;
+container.addEventListener('pointermove', e => {
+  if (!pDown || e.pointerId !== pDown.id || pDown.fired) return;
   const dx = e.clientX - pDown.x, dy = e.clientY - pDown.y;
-  const adx = Math.abs(dx), ady = Math.abs(dy);
+  if (Math.max(Math.abs(dx), Math.abs(dy)) > SWIPE_MIN) { pDown.fired = true; _fireSwipe(dx, dy); }
+});
+container.addEventListener('pointerup', e => {
+  if (!pDown || e.pointerId !== pDown.id) return;
+  const dx = e.clientX - pDown.x, dy = e.clientY - pDown.y;
+  const wasFired = pDown.fired;
   const dtMs = performance.now() - pDown.t;
   pDown = null;
-  if (state !== 'playing') return;
-  if (Math.max(adx, ady) > 26) {
-    if (adx > ady) moveLane(dx > 0 ? 1 : -1);
-    else if (dy < 0) doJump();
-    else doSlide();
-  } else if (dtMs < 320) { // tap → double-tap = hoverboard
+  if (!wasFired && Math.max(Math.abs(dx), Math.abs(dy)) > SWIPE_MIN) { _fireSwipe(dx, dy); return; } // sparse-move fallback
+  if (wasFired || state !== 'playing') return;
+  if (dtMs < 320) { // tap → double-tap = hoverboard
     const now = performance.now();
     if (now - lastTapAt < 330) { activateBoard(); lastTapAt = 0; }
     else lastTapAt = now;
   }
 });
+container.addEventListener('pointercancel', e => { if (pDown && e.pointerId === pDown.id) pDown = null; });
 container.addEventListener('contextmenu', e => e.preventDefault());
 
 window.addEventListener('keydown', e => {
@@ -855,7 +885,7 @@ function applyPerfLevel(level) {
   if (typeof renderer.setPixelRatio === 'function') renderer.setPixelRatio(pr);
   sun.castShadow = perf.level < 4;
   if (perf.level < 4) {
-    const size = perf.level >= 2 ? Math.min(perf.baseShadow, 1024) : perf.baseShadow;
+    const size = perf.level >= 3 ? Math.min(perf.baseShadow, 512) : perf.level >= 2 ? Math.min(perf.baseShadow, 1024) : perf.baseShadow;
     if (sun.shadow.mapSize.x !== size) {
       sun.shadow.mapSize.set(size, size);
       if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
@@ -868,13 +898,15 @@ function applyQuality() {
   // steps pixel ratio and shadow size around whichever tier was chosen.
   const q = profile.settings.quality;
   const dpr = window.devicePixelRatio || 1;
-  if (q === 'low') { perf.basePR = Math.min(dpr, 1.25); perf.baseShadow = 1024; }
+  const autoLow = q === 'auto' && (isLowEnd() || _gpu.weak);
+  if (q === 'low') { perf.basePR = Math.min(dpr, 1.1); perf.baseShadow = 512; }
   else if (q === 'medium') { perf.basePR = Math.min(dpr, 1.5); perf.baseShadow = 1024; }
-  else if (q === 'auto' && isLowEnd()) { perf.basePR = Math.min(dpr, 1.35); perf.baseShadow = 1024; }
+  else if (autoLow) { perf.basePR = Math.min(dpr, 1.0); perf.baseShadow = 512; }
   else { perf.basePR = Math.min(dpr, 2); perf.baseShadow = 2048; }
-  dustPoints.visible = q !== 'low' && !(q === 'auto' && isLowEnd()); // LOW preset: no dust particles
+  dustPoints.visible = q !== 'low' && !autoLow; // LOW / weak-Auto: no dust particles
   perf.runTime = 0; perf.cooldown = 0; perf.goodWindows = 0; perf.frames = 0; perf.elapsed = 0;
   applyPerfLevel(0);
+  if (q === 'auto' && _gpu.weak) applyPerfLevel(1); // weak Mali/Adreno start one step down; governor earns it back
 }
 // ---- Rolling frame-time measurement + developer perf panel ----------------
 // Preallocated ring buffer (no per-frame allocation). The panel reads REAL
@@ -888,11 +920,15 @@ function pushFrameMs(ms) {
   if (_fsCount >= FS_N) _fsSum -= _frameTimes[_fsIdx]; else _fsCount++;
   _frameTimes[_fsIdx] = ms; _fsSum += ms; _fsIdx = (_fsIdx + 1) % FS_N;
 }
+const _fsScratch = new Float32Array(FS_N);
 function frameStats() {
-  if (!_fsCount) return { avg: 0, worst: 0 };
+  if (!_fsCount) return { avg: 0, worst: 0, p95: 0 };
   let worst = 0;
   for (let i = 0; i < FS_N; i++) { const v = _frameTimes[i]; if (v > worst) worst = v; }
-  return { avg: _fsSum / _fsCount, worst };
+  _fsScratch.set(_frameTimes);
+  const sorted = _fsScratch.subarray(0, _fsCount).sort(); // typed arrays sort numerically
+  const p95 = sorted[Math.min(_fsCount - 1, Math.floor(_fsCount * 0.95))] || 0;
+  return { avg: _fsSum / _fsCount, worst, p95 };
 }
 const perfPanelEl = $('perf-panel');
 let _perfPanelAcc = 0, _perfPanelShown = false;
@@ -911,9 +947,10 @@ function updatePerfPanel(dt) {
   const progs = Array.isArray(info.programs) ? info.programs.length : 0;
   const tier = String(profile.settings.quality || 'auto').toUpperCase();
   perfPanelEl.textContent =
-    '📊 ' + fps + ' FPS • ' + fs.avg.toFixed(1) + 'ms avg • worst ' + fs.worst.toFixed(0) + 'ms\n' +
+    '📊 ' + fps + ' FPS • ' + fs.avg.toFixed(1) + 'ms avg • worst ' + fs.worst.toFixed(0) + 'ms • 1%low ~' + (fs.p95 > 0 ? Math.round(1000 / fs.p95) : 0) + ' FPS\n' +
     'tier ' + tier + ' • draws ' + (rd.calls || 0) + ' • tris ' + _fmtTris(rd.triangles || 0) + '\n' +
-    'geo ' + (mem.geometries || 0) + ' • tex ' + (mem.textures || 0) + ' • programs ' + progs;
+    'geo ' + (mem.geometries || 0) + ' • tex ' + (mem.textures || 0) + ' • programs ' + progs + '\n' +
+    'gpu ' + _gpu.short + (_gpu.weak ? ' (weak tier)' : '');
 }
 function updateGovernor(rawDt) {
   // Sample every rAF callback (menu included) so the display refresh rate is
@@ -969,7 +1006,11 @@ function onResize() {
   camera.fov = aspect < 0.75 ? 74 : aspect < 1.1 ? 66 : aspect < 1.6 ? 58 : 52;
   camera.updateProjectionMatrix();
 }
-window.addEventListener('resize', onResize);
+let _resizeTimer = null;
+window.addEventListener('resize', () => { // trailing debounce: URL-bar animations must not realloc mid-play
+  if (_resizeTimer) clearTimeout(_resizeTimer);
+  _resizeTimer = setTimeout(onResize, 120);
+});
 
 // ------------------------------------------------------------------ animation (procedural)
 function animateKing(dt, worldSpeed) {
@@ -1478,7 +1519,7 @@ async function boot() {
   if (typeof renderer.setAnimationLoop === 'function') { useSetAnimationLoop = true; renderer.setAnimationLoop(animate); }
   else requestAnimationFrame(animate);
   // debug/testing handle (no cheat features exposed in UI)
-  window.__ARERAJ__ = { get state() { return state; }, G, profile, audio, startRun, activateBoard, triggerTempleEvent, doJump, doSlide, moveLane, temple, obstacles, coins, powerups, perf, king, skyTemple, simStep: SIM_STEP, updateGovernor, applyPerfLevel };
+  window.__ARERAJ__ = { get state() { return state; }, G, profile, audio, startRun, activateBoard, triggerTempleEvent, doJump, doSlide, moveLane, temple, obstacles, coins, powerups, perf, king, skyTemple, simStep: SIM_STEP, gpu: _gpu.str, gpuShort: _gpu.short, weakGPU: _gpu.weak, updateGovernor, applyPerfLevel };
 }
 boot().catch(err => {
   console.error(err);
