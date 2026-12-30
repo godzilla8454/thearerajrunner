@@ -27,7 +27,7 @@ a { color:#ffd76a; }
 .chip { background:rgba(18,30,25,.72); border-left:5px solid #ffc93e; border-radius:10px; padding:5px 10px 7px; backdrop-filter:blur(3px); }
 .chip .chip-name { font-weight:900; font-size:13px; letter-spacing:.4px; display:flex; justify-content:space-between; }
 .chip .chip-bar { height:6px; background:rgba(255,255,255,.18); border-radius:99px; margin-top:4px; overflow:hidden; }
-.chip .chip-fill { height:100%; background:#ffc93e; border-radius:99px; width:100%; }
+.chip .chip-fill { height:100%; background:#ffc93e; border-radius:99px; width:100%; transform-origin:left center; will-change:transform; }
 .chip.jetpack { border-color:#ff7043; } .chip.jetpack .chip-fill { background:#ff7043; }
 .chip.magnet { border-color:#ef5350; } .chip.magnet .chip-fill { background:#ef5350; }
 .chip.shield { border-color:#42a5f5; } .chip.shield .chip-fill { background:#42a5f5; }

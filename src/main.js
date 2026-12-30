@@ -42,7 +42,9 @@ audio = new AudioManager(profile, setAudioStatus);
 const container = $('scene-container');
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// PCFSoft on strong devices; cheaper PCF on known low-end (set once at creation)
+renderer.shadowMap.type = (profile.settings.quality === 'low' || (profile.settings.quality === 'auto' && isLowEnd()))
+  ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.12;
@@ -52,7 +54,7 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x8fcbe8);
 scene.fog = new THREE.Fog(0xa8d2e6, 52, 138);
 
-const camera = new THREE.PerspectiveCamera(66, 1, 0.1, 400);
+const camera = new THREE.PerspectiveCamera(66, 1, 0.1, 190); // far plane tightened: hills/clouds are the farthest content
 camera.position.set(3, 2.4, 6);
 
 const hemi = new THREE.HemisphereLight(0xd6ecff, 0x8a7a52, 1.15);
@@ -74,7 +76,9 @@ scene.add(sun); scene.add(sun.target);
   const hillMat2 = new THREE.MeshStandardMaterial({ color: 0x93b8a6, roughness: 1 });
   [[-38, -118, 34, 13], [4, -126, 44, 17], [44, -112, 30, 11], [-30, 96, 36, 12], [26, 104, 40, 15]].forEach(([x, z, w, h], i) => {
     const hill = new THREE.Mesh(new THREE.ConeGeometry(w, h, 7), i % 2 ? hillMat : hillMat2);
-    hill.position.set(x, h / 2 - 1, z); hill.scale.z = 0.45; scene.add(hill);
+    hill.position.set(x, h / 2 - 1, z); hill.scale.z = 0.45;
+    hill.matrixAutoUpdate = false; hill.updateMatrix(); // static backdrop
+    scene.add(hill);
   });
 }
 
@@ -116,10 +120,10 @@ const vehiclePools = {};
 });
 const lowPool = makePool('low', () => buildLowBarrier(), 5);
 const overPool = makePool('over', () => buildOverheadBarrier(), 5);
-const coinPool = makePool('coin', () => buildCoin(), 90);
+const coinPool = makePool('coin', () => buildCoin(), 48); // factory tops up on demand; 90 prewarm was wasted boot time/memory
 const powerPools = {};
 ['jetpack', 'magnet', 'shield', 'sneakers', 'multiplier', 'hoverboard'].forEach(t => {
-  powerPools[t] = makePool(t, () => buildPowerup(t), t === 'jetpack' ? 2 : 3);
+  powerPools[t] = makePool(t, () => buildPowerup(t), 2);
 });
 
 // particles (pooled small boxes)
@@ -130,10 +134,12 @@ for (let i = 0; i < 90; i++) {
   m.visible = false; scene.add(m);
   particles.push({ mesh: m, vel: new THREE.Vector3(), life: 0, maxLife: 1, spin: 0 });
 }
+let particleCursor = 0; // rotating freelist cursor (avoids rescanning from 0 every burst)
 function burst(x, y, z, color, n = 12, power = 5) {
   let spawned = 0;
-  for (const p of particles) {
-    if (spawned >= n) break;
+  for (let scan = 0; scan < particles.length && spawned < n; scan++) {
+    const p = particles[particleCursor];
+    particleCursor = (particleCursor + 1) % particles.length;
     if (p.life > 0) continue;
     spawned++;
     p.life = p.maxLife = rand(0.35, 0.75);
@@ -177,6 +183,7 @@ const obstacles = []; // {mesh,kind,lane,dims,extra,smashed,smashT,hitDone}
 const coins = [];     // {mesh,lane,y}
 const powerups = [];  // {mesh,type,lane,y,baseY,phase}
 
+const EFFECT_KEYS = ['jetpack', 'magnet', 'shield', 'sneakers', 'multiplier']; // avoid Object.keys() per frame
 const effSpeed = () => G.effects.jetpack > 0 ? Math.max(G.speed, 22) : G.speed;
 const isSliding = () => G.slideTimer > 0;
 const isInvincible = () => G.templeInvincible > 0 || G.graceTimer > 0;
@@ -216,6 +223,7 @@ const PU_META = {
 };
 let chipTimer = 0;
 const chipEls = {};
+const hudCache = { score: -1, dist: -1, coins: -1 };
 function syncChips(dt) {
   chipTimer -= dt;
   if (chipTimer > 0) return;
@@ -227,18 +235,22 @@ function syncChips(dt) {
   if (G.effects.shield > 0) want.push('shield');
   if (G.effects.sneakers > 0) want.push('sneakers');
   if (G.effects.multiplier > 0) want.push('multiplier');
-  for (const k of Object.keys(chipEls)) if (!want.includes(k)) { chipEls[k].remove(); delete chipEls[k]; }
+  for (const k of Object.keys(chipEls)) if (!want.includes(k)) { chipEls[k].root.remove(); delete chipEls[k]; }
   for (const k of want) {
     if (!chipEls[k]) {
       const d = document.createElement('div');
       d.className = 'chip ' + PU_META[k].cls;
       d.innerHTML = `<div class="chip-name"><span>${PU_META[k].name}</span><span class="chip-t"></span></div><div class="chip-bar"><div class="chip-fill"></div></div>`;
       wrap.appendChild(d);
-      chipEls[k] = d;
+      // cache sub-element refs once — no querySelector churn at 12 Hz
+      chipEls[k] = { root: d, fill: d.querySelector('.chip-fill'), time: d.querySelector('.chip-t'), lastText: '', lastScale: -1 };
     }
+    const chip = chipEls[k];
     const remain = G.effects[k], maxv = PU_META[k].dur;
-    chipEls[k].querySelector('.chip-fill').style.width = (clamp(remain / maxv, 0, 1) * 100) + '%';
-    chipEls[k].querySelector('.chip-t').textContent = remain.toFixed(1) + 's';
+    const scale = clamp(remain / maxv, 0, 1);
+    if (Math.abs(scale - chip.lastScale) > 0.004) { chip.fill.style.transform = `scaleX(${scale})`; chip.lastScale = scale; }
+    const txt = remain.toFixed(1) + 's';
+    if (txt !== chip.lastText) { chip.time.textContent = txt; chip.lastText = txt; }
   }
   // board button
   $('board-count').textContent = G.boardStock;
@@ -401,7 +413,7 @@ function goHome() {
   stopTempleEvent(false);
   audio.stopMahadev();
   audio.stopBGM();
-  Object.keys(chipEls).forEach(k => chipEls[k].remove()); for (const k in chipEls) delete chipEls[k];
+  Object.keys(chipEls).forEach(k => chipEls[k].root.remove()); for (const k in chipEls) delete chipEls[k];
   resetRun();
   refreshProfileUI();
   show('hud', false); show('pause-menu', false); show('gameover', false); show('settings-modal', false);
@@ -671,20 +683,64 @@ function isLowEnd() {
   const cores = navigator.hardwareConcurrency || 8;
   return /Android/i.test(ua) && (smallScreen || mem <= 3 || cores <= 4);
 }
-function applyQuality() {
-  const q = profile.settings.quality;
-  const low = q === 'low' || (q === 'auto' && isLowEnd());
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, low ? 1.6 : 2));
-  const size = low ? 1024 : 2048;
-  if (sun.shadow.mapSize.x !== size) {
-    sun.shadow.mapSize.set(size, size);
-    if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+// ---- Adaptive quality governor -------------------------------------------
+// Actual-frame-rate driven: strong devices keep full pixel ratio + 2048
+// shadows; struggling devices step down resolution, then shadow size, then
+// shadows off — and step back up when headroom returns. This is what holds
+// ~60 FPS on low-end Android without statically downgrading the visuals.
+const perf = { level: 0, basePR: 1, baseShadow: 2048, frames: 0, elapsed: 0, runTime: 0, cooldown: 0, goodWindows: 0 };
+function applyPerfLevel(level) {
+  perf.level = clamp(level, 0, 4);
+  const pr = perf.level === 0 ? perf.basePR
+    : perf.level === 1 ? Math.max(1, perf.basePR * 0.85)
+    : perf.level === 2 ? Math.max(1, perf.basePR * 0.7) : 1;
+  if (typeof renderer.setPixelRatio === 'function') renderer.setPixelRatio(pr);
+  sun.castShadow = perf.level < 4;
+  if (perf.level < 4) {
+    const size = perf.level >= 2 ? Math.min(perf.baseShadow, 1024) : perf.baseShadow;
+    if (sun.shadow.mapSize.x !== size) {
+      sun.shadow.mapSize.set(size, size);
+      if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+    }
   }
   onResize();
 }
+function applyQuality() {
+  const q = profile.settings.quality;
+  const low = q === 'low' || (q === 'auto' && isLowEnd());
+  const dpr = window.devicePixelRatio || 1;
+  perf.basePR = q === 'high' ? Math.min(dpr, 2) : low ? Math.min(dpr, 1.35) : Math.min(dpr, 2);
+  perf.baseShadow = low ? 1024 : 2048;
+  perf.runTime = 0; perf.cooldown = 0; perf.goodWindows = 0; perf.frames = 0; perf.elapsed = 0;
+  applyPerfLevel(0);
+}
+function updateGovernor(rawDt) {
+  if (state !== 'playing' || rawDt > 0.25) { // ignore tab-switch / huge hitch samples
+    if (state !== 'playing') { perf.runTime = 0; perf.frames = 0; perf.elapsed = 0; }
+    return;
+  }
+  perf.runTime += rawDt; perf.frames++; perf.elapsed += rawDt;
+  if (perf.elapsed < 1) return;
+  const fps = perf.frames / perf.elapsed;
+  perf.frames = 0; perf.elapsed = 0;
+  if (perf.runTime < 2.5) return;                    // warm-up: load-in, first coins, etc.
+  if (perf.cooldown > 0) { perf.cooldown--; return; } // at most one step / 2 s
+  if (fps < 50 && perf.level < 4) {
+    applyPerfLevel(perf.level + 1);
+    perf.cooldown = 1; perf.goodWindows = 0;
+  } else if (fps > 58) {
+    perf.goodWindows++;
+    if (perf.goodWindows >= 3 && perf.level > 0) {
+      applyPerfLevel(perf.level - 1);
+      perf.goodWindows = 0; perf.cooldown = 1;
+    }
+  } else perf.goodWindows = 0;
+}
 
 // ------------------------------------------------------------------ resize
+let needsRender = true, frameCount = 0; // paused/game-over frames skip the GPU entirely
 function onResize() {
+  needsRender = true;
   const w = container.clientWidth || window.innerWidth;
   const h = container.clientHeight || window.innerHeight;
   renderer.setSize(w, h, false);
@@ -783,8 +839,7 @@ function animateGodzilla(dt, worldSpeed) {
 // ------------------------------------------------------------------ update loop
 function updatePlaying(dt) {
   // timers
-  const eff = Object.keys(G.effects);
-  for (const k of eff) {
+  for (const k of EFFECT_KEYS) {
     if (G.effects[k] > 0) {
       G.effects[k] -= dt;
       if (G.effects[k] <= 0) {
@@ -949,10 +1004,11 @@ function updatePlaying(dt) {
   G.checkpointTimer -= dt;
   if (G.checkpointTimer <= 0) { G.checkpointTimer = 1.5; checkpointLive(); }
 
-  // HUD numbers
-  $('hud-score').textContent = fmt(G.score);
-  $('hud-distance').textContent = fmt(G.distance) + ' m';
-  $('hud-coins').textContent = fmt(G.coinsRun);
+  // HUD numbers — only touch the DOM (and locale-format) when the integer changes
+  const si = Math.floor(G.score), di = Math.floor(G.distance);
+  if (si !== hudCache.score) { $('hud-score').textContent = fmt(si); hudCache.score = si; }
+  if (di !== hudCache.dist) { $('hud-distance').textContent = fmt(di) + ' m'; hudCache.dist = di; }
+  if (G.coinsRun !== hudCache.coins) { $('hud-coins').textContent = fmt(G.coinsRun); hudCache.coins = G.coinsRun; }
   syncChips(dt);
 }
 
@@ -989,9 +1045,22 @@ function updateCamera(dt) {
 let lastNow = performance.now();
 function animate(now) {
   requestAnimationFrame(animate);
-  let dt = Math.min(0.05, (now - lastNow) / 1000);
+  const rawDt = (now - lastNow) / 1000;
+  let dt = Math.min(0.05, rawDt);
   lastNow = now;
-  if (state === 'paused') { renderer.render(scene, camera); return; }
+  frameCount++;
+  updateGovernor(rawDt);
+  if (state === 'paused') {
+    if (needsRender) { renderer.render(scene, camera); needsRender = false; }
+    return;
+  }
+  if (state === 'gameover') {
+    // Frozen scene behind the panel: keep the camera settling, but only
+    // actually draw ~once a second (or immediately after a resize).
+    updateCamera(dt);
+    if (needsRender || frameCount % 60 === 0) { renderer.render(scene, camera); needsRender = false; }
+    return;
+  }
   G.time += dt;
 
   if (state === 'playing') {
@@ -1005,16 +1074,14 @@ function animate(now) {
     environment.update(dt, 2.6, null);
     environment.arch.visible = false; // the arch passes overhead at run start, not through the menu camera
     godzilla.group.position.set(0, 0, 0);
-  } else if (state === 'gameover') {
-    // frozen scene behind panel (GODZILLA posed on the road)
   }
 
   const worldSpeed = state === 'playing' ? effSpeed() : (state === 'dying' ? effSpeed() * 0.25 : 2.6);
-  if (state !== 'gameover') animateGodzilla(dt, worldSpeed);
+  animateGodzilla(dt, worldSpeed);
   updateParticles(dt);
-  if (state === 'playing') syncChips(dt);
   updateCamera(dt);
   renderer.render(scene, camera);
+  needsRender = false;
 }
 
 // ------------------------------------------------------------------ boot
@@ -1040,7 +1107,7 @@ async function boot() {
   show('menu', true);
   requestAnimationFrame(animate);
   // debug/testing handle (no cheat features exposed in UI)
-  window.__ARERAJ__ = { get state() { return state; }, G, profile, audio, startRun, activateBoard, triggerTempleEvent, doJump, doSlide, moveLane, temple, obstacles, coins, powerups };
+  window.__ARERAJ__ = { get state() { return state; }, G, profile, audio, startRun, activateBoard, triggerTempleEvent, doJump, doSlide, moveLane, temple, obstacles, coins, powerups, perf };
 }
 boot().catch(err => {
   console.error(err);

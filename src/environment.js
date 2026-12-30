@@ -5,7 +5,7 @@
 // real landmark position on the right. See MAP_NOTES.md for the honest
 // limits of this reconstruction (no GIS survey data was available).
 import * as THREE from 'three';
-import { makeTextTexture, signPlane } from './models.js';
+import { makeTextTexture, signPlane, freezeStatic } from './models.js';
 
 export const SEG_LEN = 20;
 const SEG_COUNT = 9;
@@ -44,7 +44,7 @@ function facadeTexture({ base, shop = null, floors = 2, cols = 3, shutter = fals
   return t;
 }
 let _facades = null;
-let _dashTex = null;
+let _dashTex = null, _dashMat = null;
 function facades() {
   if (_facades) return _facades;
   _facades = [
@@ -80,19 +80,42 @@ const MATS = {
   roof: new THREE.MeshStandardMaterial({ color: 0x9c7b63, roughness: 1 }),
 };
 
+// Perf: geometries/materials for repeated segment parts are built once and
+// shared by every recycled segment (unit sphere scaled per use).
+const GEO_ENV = {
+  unitSphere: new THREE.SphereGeometry(1, 12, 9),
+  trunk: new THREE.CylinderGeometry(0.13, 0.2, 2.2, 8),
+  elecPole: new THREE.CylinderGeometry(0.07, 0.09, 6.4, 8),
+  poleCross: new THREE.BoxGeometry(0.08, 0.12, 1.7),
+  signPole: new THREE.CylinderGeometry(0.06, 0.06, 2.6, 8),
+  tank: new THREE.CylinderGeometry(0.55, 0.55, 0.8, 12),
+  ground: new THREE.PlaneGeometry(70, SEG_LEN),
+  road: new THREE.PlaneGeometry(9.2, SEG_LEN),
+  shoulder: new THREE.BoxGeometry(1.7, 0.09, SEG_LEN),
+  walk: new THREE.BoxGeometry(0.9, 0.16, SEG_LEN),
+  edgeLine: new THREE.BoxGeometry(0.14, 0.02, SEG_LEN),
+  dashStrip: new THREE.PlaneGeometry(0.17, SEG_LEN),
+};
+const _wallMats = new Map();
+function wallMat(tex) {
+  let m = _wallMats.get(tex);
+  if (!m) { m = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95 }); _wallMats.set(tex, m); }
+  return m;
+}
+const _tankMat = new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.7 });
+
 function addBuilding(group, rand, side, z) {
   const f = facades(); const tex = f[Math.floor(rand() * f.length)];
   const w = 4 + rand() * 2.2, d = 4 + rand() * 1.6, h = 3 + rand() * 3.6;
   const x = side * (9.5 + w / 2 + rand() * 1.5);
-  const geo = new THREE.BoxGeometry(w, h, d);
-  const wall = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95 }));
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat(tex));
   wall.position.set(x, h / 2, z); wall.castShadow = true; wall.receiveShadow = true;
   group.add(wall);
   const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 0.25, 0.18, d + 0.25), MATS.roof);
   roof.position.set(x, h + 0.09, z); roof.castShadow = true; group.add(roof);
   // parapet water tank on some flat roofs (very Areraj rooftops!)
   if (rand() > 0.55) {
-    const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.8, 12), new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.7 }));
+    const tank = new THREE.Mesh(GEO_ENV.tank, _tankMat);
     tank.position.set(x + (rand() - 0.5) * w * 0.5, h + 0.55, z + (rand() - 0.5) * d * 0.5);
     tank.castShadow = true; group.add(tank);
   }
@@ -100,18 +123,21 @@ function addBuilding(group, rand, side, z) {
 }
 function addTree(group, rand, side, z) {
   const x = side * (7.4 + rand() * 1.2);
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.2, 2.2, 8), MATS.trunk);
+  const trunk = new THREE.Mesh(GEO_ENV.trunk, MATS.trunk);
   trunk.position.set(x, 1.1, z); trunk.castShadow = true; group.add(trunk);
-  const s1 = new THREE.Mesh(new THREE.SphereGeometry(1.35 + rand() * 0.5, 12, 9), rand() > 0.5 ? MATS.leafA : MATS.leafB);
+  const r1 = 1.35 + rand() * 0.5;
+  const s1 = new THREE.Mesh(GEO_ENV.unitSphere, rand() > 0.5 ? MATS.leafA : MATS.leafB);
+  s1.scale.setScalar(r1);
   s1.position.set(x, 3.0 + rand() * 0.5, z); s1.castShadow = true; group.add(s1);
-  const s2 = new THREE.Mesh(new THREE.SphereGeometry(0.9, 10, 8), MATS.leafB);
+  const s2 = new THREE.Mesh(GEO_ENV.unitSphere, MATS.leafB);
+  s2.scale.setScalar(0.9);
   s2.position.set(x + side * 0.9, 2.5, z + 0.5); s2.castShadow = true; group.add(s2);
 }
 function addPole(group, side, z) {
   const x = side * 6.1;
-  const p = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 6.4, 8), MATS.pole);
+  const p = new THREE.Mesh(GEO_ENV.elecPole, MATS.pole);
   p.position.set(x, 3.2, z); p.castShadow = true; group.add(p);
-  const cross = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.12, 1.7), MATS.pole);
+  const cross = new THREE.Mesh(GEO_ENV.poleCross, MATS.pole);
   cross.position.set(x, 5.9, z); group.add(cross);
 }
 
@@ -123,7 +149,7 @@ function buildSegment(seed) {
   const rightG = new THREE.Group(); g.add(rightG);
 
   // ground base
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(70, SEG_LEN), rand() > 0.5 ? MATS.grassA : MATS.grassB);
+  const ground = new THREE.Mesh(GEO_ENV.ground, rand() > 0.5 ? MATS.grassA : MATS.grassB);
   ground.rotation.x = -Math.PI / 2; ground.position.y = -0.03; ground.receiveShadow = true; roadG.add(ground);
   // field patches far sides
   [-1, 1].forEach(side => {
@@ -134,18 +160,18 @@ function buildSegment(seed) {
     }
   });
   // road
-  const road = new THREE.Mesh(new THREE.PlaneGeometry(9.2, SEG_LEN), MATS.asphalt);
+  const road = new THREE.Mesh(GEO_ENV.road, MATS.asphalt);
   road.rotation.x = -Math.PI / 2; road.position.y = 0.02; road.receiveShadow = true; roadG.add(road);
   // shoulders + pavements
   [-1, 1].forEach(side => {
-    const sh = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.09, SEG_LEN), MATS.shoulder);
+    const sh = new THREE.Mesh(GEO_ENV.shoulder, MATS.shoulder);
     sh.position.set(side * 5.45, 0.045, 0); sh.receiveShadow = true; roadG.add(sh);
-    const wk = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.16, SEG_LEN), MATS.walk);
+    const wk = new THREE.Mesh(GEO_ENV.walk, MATS.walk);
     wk.position.set(side * 6.7, 0.08, 0); wk.receiveShadow = true; roadG.add(wk);
   });
   // edge lines
   [-4.35, 4.35].forEach(x => {
-    const ln = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.02, SEG_LEN), MATS.lineW);
+    const ln = new THREE.Mesh(GEO_ENV.edgeLine, MATS.lineW);
     ln.position.set(x, 0.035, 0); roadG.add(ln);
   });
   // lane dashes at x = ±1.15 (lane centres -2.3 / 0 / 2.3) — one textured strip
@@ -159,9 +185,9 @@ function buildSegment(seed) {
     _dashTex.wrapT = THREE.RepeatWrapping; _dashTex.repeat.set(1, SEG_LEN / 4);
     _dashTex.colorSpace = THREE.SRGBColorSpace;
   }
+  if (!_dashMat) _dashMat = new THREE.MeshStandardMaterial({ map: _dashTex, transparent: true, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -1 });
   [-1.15, 1.15].forEach(x => {
-    const strip = new THREE.Mesh(new THREE.PlaneGeometry(0.17, SEG_LEN),
-      new THREE.MeshStandardMaterial({ map: _dashTex, transparent: true, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -1 }));
+    const strip = new THREE.Mesh(GEO_ENV.dashStrip, _dashMat);
     strip.rotation.x = -Math.PI / 2; strip.position.set(x, 0.035, 0); strip.receiveShadow = true; roadG.add(strip);
   });
 
@@ -179,7 +205,7 @@ function buildSegment(seed) {
   if (rand() > 0.72) {
     const side = rand() > 0.5 ? 1 : -1;
     const grp = side > 0 ? rightG : leftG;
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.6, 8), MATS.pole);
+    const pole = new THREE.Mesh(GEO_ENV.signPole, MATS.pole);
     pole.position.set(side * 6.9, 1.3, 0); grp.add(pole);
     const signs = [
       ['अरर्राज', 'ARERAJ 0 KM'], ['मोतिहारी 28', 'MOTIHARI →'], ['बेतिया', 'BETTIAH →'],
@@ -189,6 +215,7 @@ function buildSegment(seed) {
     signPlane(grp, 2.3, 0.95, [l1, l2], { w: 512, h: 208, bg: '#0a6b35', fg: '#ffffff', fontPx: 56 }, side * 6.9, 2.8, 0, 0); // faces approaching player (+Z)
   }
   g.userData = { leftG, rightG };
+  freezeStatic(g); // segment children never move locally — only the segment group travels
   return g;
 }
 
@@ -204,6 +231,7 @@ export function buildStartArch() {
   beam.position.set(0, 5.1, 0); beam.castShadow = true; g.add(beam);
   signPlane(g, 8.6, 1.05, ['ARERAJ RUNNER', 'अरर्राज • 26.551044°N 84.641535°E'], { w: 1024, h: 144, bg: '#0a6b35', fg: '#ffffff', accent: '#ffb52e', fontPx: 58 }, 0, 5.1, 0.37);
   signPlane(g, 8.6, 1.05, ['ARERAJ RUNNER', 'अरर्राज • 26.551044°N 84.641535°E'], { w: 1024, h: 144, bg: '#0a6b35', fg: '#ffffff', accent: '#ffb52e', fontPx: 58 }, 0, 5.1, -0.37, Math.PI);
+  freezeStatic(g);
   return g;
 }
 
@@ -227,16 +255,18 @@ export class Environment {
       const cl = new THREE.Group();
       const n = 3 + Math.floor(crand() * 3);
       for (let k = 0; k < n; k++) {
-        const s = new THREE.Mesh(new THREE.SphereGeometry(2 + crand() * 2.2, 10, 8), cloudMat);
+        const r = 2 + crand() * 2.2;
+        const s = new THREE.Mesh(GEO_ENV.unitSphere, cloudMat);
         s.position.set(k * 2.6 - n, crand() * 0.8, (crand() - 0.5) * 2);
-        s.scale.y = 0.45; cl.add(s);
+        s.scale.set(r, r * 0.45, r); cl.add(s);
       }
+      freezeStatic(cl);
       cl.position.set((crand() - 0.5) * 90, 24 + crand() * 12, -30 - crand() * 110);
       scene.add(cl); this.clouds.push(cl);
     }
   }
   reset() {
-    this.segments.forEach((seg, i) => { seg.position.z = 10 - i * SEG_LEN; seg.userData.rightG.visible = true; });
+    this.segments.forEach((seg, i) => { seg.position.z = 10 - i * SEG_LEN; seg.visible = true; seg.userData.rightG.visible = true; });
     this.arch.position.set(0, 0, -16); this.arch.visible = true; this.archActive = true;
   }
   /** templeZ: world z of active temple complex, or null. Hides right buildings that would sit in the pond. */
@@ -247,13 +277,17 @@ export class Environment {
       if (seg.position.z < minZ) minZ = seg.position.z;
     }
     for (const seg of this.segments) {
-      if (seg.position.z - SEG_LEN / 2 > 26) seg.position.z = minZ - SEG_LEN;
+      if (seg.position.z - SEG_LEN / 2 > 20) seg.position.z = minZ - SEG_LEN;
       if (seg.position.z < minZ) minZ = seg.position.z;
+      const cz = seg.position.z;
+      // Skip whole subtrees that cannot be seen: farthest segment is beyond fog
+      // range, and a segment fully behind the gameplay camera. visible=false
+      // stops renderer traversal of ~35 meshes at a time (pure CPU saving).
+      const wantVisible = cz > -140 && cz < 26;
+      if (seg.visible !== wantVisible) seg.visible = wantVisible;
       // hide right-side buildings while the temple pond occupies that stretch
-      if (templeZ !== null) {
-        const overlap = Math.abs(seg.position.z - templeZ) < SEG_LEN + 16;
-        seg.userData.rightG.visible = !overlap;
-      } else seg.userData.rightG.visible = true;
+      const wantRight = templeZ === null || Math.abs(cz - templeZ) >= SEG_LEN + 16;
+      if (seg.userData.rightG.visible !== wantRight) seg.userData.rightG.visible = wantRight;
     }
     if (this.archActive) {
       this.arch.position.z += speed * dt;
