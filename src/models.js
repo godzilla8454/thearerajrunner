@@ -598,3 +598,180 @@ export function buildSomeshwarnathTemple() {
   freezeStatic(g); // 122 static meshes — only the temple group itself travels
   return g;
 }
+
+// ---------------------------------------------------------------- SOMESHWARNATH MANDIR — CELESTIAL SKY APPEARANCE
+// A miniature, glowing replica of the same Someshwarnath Mandir complex that
+// KING passes on the road (pink shrines, twin golden domes with kalash
+// finials, the white multi-storey block and pond terrace from the owner's
+// photos), presented as a divine vision floating above the horizon during
+// the temple approach. Facing the player (+Z) so it reads from the chase
+// camera. All temple materials are dedicated (not the shared cache) so the
+// whole vision can fade in/out cleanly; local matrices are frozen — only the
+// root group, rays, halo ring, clouds and particles animate.
+export function buildSomeshwarnathSkyTemple() {
+  const root = new THREE.Group();
+  const temple = new THREE.Group();
+  root.add(temple);
+
+  const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: o.roughness ?? 0.75, metalness: o.metalness ?? 0.05, ...(o.emissive ? { emissive: o.emissive, emissiveIntensity: o.emissiveIntensity ?? 0.6 } : {}) });
+  const PINK = std(0xf6b8c6), PINK_D = std(0xe58aa8), CREAM = std(0xfff6e8, { roughness: 0.85 });
+  const GOLD = std(0xf6bd3a, { metalness: 0.75, roughness: 0.25, emissive: 0x7a4d00, emissiveIntensity: 0.35 });
+  const DARK = std(0x2b2118, { roughness: 0.6 });
+  const GLOW = std(0x8a5f00, { emissive: 0xffb52e, emissiveIntensity: 1.3, roughness: 0.4 });
+  const POND = std(0x62b6a5, { metalness: 0.5, roughness: 0.12, emissive: 0x0d4d44, emissiveIntensity: 0.3 });
+  const RED = std(0xc62828), SAFFRON = std(0xff7a1a), GREEN = std(0x55803d, { roughness: 0.95 });
+  const sb = (parent, w, h, d, m, x, y, z, o = {}) => box(parent, w, h, d, 0xffffff, x, y, z, { ...o, material: m });
+  const sc = (parent, r1, r2, h, m, x, y, z, o = {}) => cyl(parent, r1, r2, h, 0xffffff, x, y, z, { ...o, material: m });
+  const ss = (parent, r, m, x, y, z, o = {}) => sph(parent, r, 0xffffff, x, y, z, { ...o, material: m });
+
+  // stepped plinth + reflective pond terrace across the front (photo: pond before the mandir)
+  sb(temple, 18, 1.0, 10, PINK_D, 0, 0.5, 0);
+  sb(temple, 16, 0.8, 8.6, PINK, 0, 1.35, 0);
+  sb(temple, 14, 0.7, 7.2, CREAM, 0, 2.05, 0);
+  sb(temple, 11, 0.22, 1.9, POND, 0, 2.45, 3.1, { cast: false });
+  sb(temple, 11.4, 0.14, 0.3, GOLD, 0, 2.5, 4.15, { cast: false });
+
+  // main shrine with the big golden dome (left in photos)
+  const main = new THREE.Group(); main.position.set(-3.4, 2.4, -0.8); temple.add(main);
+  sb(main, 6.4, 4.2, 5, PINK, 0, 2.1, 0);
+  sb(main, 7.0, 0.45, 5.6, CREAM, 0, 4.4, 0);
+  sb(main, 7.1, 0.32, 5.7, GOLD, 0, 4.78, 0);
+  sc(main, 2.1, 2.45, 1.0, GOLD, 0, 5.45, 0, { seg: 20 });
+  const dome1 = ss(main, 2.15, GOLD, 0, 6.3, 0, { scale: [1, 0.95, 1] });
+  const fin1 = new THREE.Mesh(new THREE.ConeGeometry(0.28, 1.15, 10), GOLD);
+  fin1.position.set(0, 8.6, 0); fin1.castShadow = false; main.add(fin1);
+  sc(main, 0.045, 0.045, 2.2, GOLD, 0, 9.4, 0, { seg: 8, cast: false });
+  const pennant = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.5, 4), SAFFRON);
+  pennant.position.set(0.7, 10.2, 0); pennant.rotation.z = -Math.PI / 2; pennant.scale.z = 0.15; pennant.castShadow = false; main.add(pennant);
+  sb(main, 1.3, 2.8, 1.3, PINK_D, 0, 1.4, 2.85);                       // entrance porch
+  sb(main, 1.1, 2.0, 0.16, DARK, 0, 1.0, 3.55, { cast: false });      // doorway
+  signPlane(main, 3.8, 0.8, ['॥ श्री सोमेश्वरनाथ महादेव ॥'], { w: 640, h: 128, bg: '#7a1f1f', fg: '#ffe9a8', fontPx: 46 }, 0, 3.6, 3.56);
+  [-2.1, 0, 2.1].forEach(x => sb(main, 0.9, 1.05, 0.1, x === 0 ? DARK : GLOW, x, 3.0, 2.53, { cast: false }));
+
+  // second golden-dome shrine (right in photos)
+  const shrine2 = new THREE.Group(); shrine2.position.set(4.8, 2.4, -1.0); temple.add(shrine2);
+  sb(shrine2, 5, 3.4, 4.2, PINK, 0, 1.7, 0);
+  sb(shrine2, 5.5, 0.4, 4.7, CREAM, 0, 3.6, 0);
+  sc(shrine2, 1.7, 2.0, 0.85, GOLD, 0, 4.25, 0, { seg: 18 });
+  ss(shrine2, 1.8, GOLD, 0, 5.0, 0, { scale: [1, 0.95, 1] });
+  const fin2 = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.95, 10), GOLD);
+  fin2.position.set(0, 7.0, 0); fin2.castShadow = false; shrine2.add(fin2);
+  [-1.4, 0, 1.4].forEach(x => sb(shrine2, 0.8, 0.95, 0.1, x === 0 ? GLOW : DARK, x, 2.2, 2.13, { cast: false }));
+
+  // white multi-storey block (left of the photos) with its own small dome
+  const whiteB = new THREE.Group(); whiteB.position.set(-8.6, 2.4, -1.4); temple.add(whiteB);
+  sb(whiteB, 4.6, 5.6, 4, CREAM, 0, 2.8, 0);
+  sb(whiteB, 5.0, 0.35, 4.4, PINK, 0, 5.75, 0);
+  [-1.25, 0, 1.25].forEach(x => [1.7, 3.3].forEach((y, r) => sb(whiteB, 0.85, 1.05, 0.1, (r === 1 && x === 0) ? GLOW : DARK, x, y, 2.03, { cast: false })));
+  sc(whiteB, 1.0, 1.35, 1.0, CREAM, 0, 6.4, 0, { seg: 16 });
+  const wcone = new THREE.Mesh(new THREE.ConeGeometry(1.35, 1.6, 16), CREAM);
+  wcone.position.set(0, 7.7, 0); wcone.castShadow = false; whiteB.add(wcone);
+  ss(whiteB, 0.2, GOLD, 0, 8.7, 0, { cast: false });
+
+  // pink side building (right in photos)
+  const sideB = new THREE.Group(); sideB.position.set(8.6, 2.4, -1.2); temple.add(sideB);
+  sb(sideB, 4.2, 3.1, 3.6, PINK, 0, 1.55, 0);
+  sb(sideB, 4.6, 0.32, 4.0, CREAM, 0, 3.25, 0);
+  [-1.1, 0, 1.1].forEach((x, i) => sb(sideB, 0.8, 0.9, 0.1, i === 1 ? GLOW : DARK, x, 1.9, 1.83, { cast: false }));
+
+  // entrance torana arch in front of the shrines, gold finials on its pillars
+  const arch = new THREE.Group(); arch.position.set(0.6, 2.4, 2.6); temple.add(arch);
+  [-2.0, 2.0].forEach(x => {
+    sb(arch, 0.7, 3.8, 0.7, DARK, x, 1.9, 0);
+    ss(arch, 0.34, GOLD, x, 4.05, 0, { cast: false });
+  });
+  sb(arch, 4.9, 0.75, 0.8, DARK, 0, 3.95, 0);
+  signPlane(arch, 4.2, 0.7, ['श्री सोमेश्वरनाथ मंदिर • ARERAJ'], { w: 768, h: 128, bg: '#2b2118', fg: '#ffd76a', fontPx: 44 }, 0, 3.95, 0.44);
+
+  // festive pennant strings across the front (red/orange ropes in the photos)
+  [-1, 1].forEach(sgn => {
+    sc(temple, 0.07, 0.09, 5.2, GOLD, sgn * 7.6, 4.9, 3.4, { seg: 8, cast: false });
+  });
+  for (let i = 0; i < 9; i++) {
+    const x = -7.6 + i * 1.9;
+    const sag = Math.sin((i / 8) * Math.PI) * 0.55;
+    const f = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.6, 3), [RED, SAFFRON, GOLD][i % 3]);
+    f.position.set(x, 7.45 - sag, 3.4); f.rotation.x = Math.PI; f.scale.z = 0.25; f.castShadow = false; temple.add(f);
+  }
+  sc(temple, 0.035, 0.035, 15.6, RED, 0, 7.55, 3.4, { rz: Math.PI / 2, seg: 6, cast: false });
+
+  // trees flanking the complex (photo: trees behind the pond)
+  [[-10.5, -3.2], [10.6, -3.4]].forEach(([x, z]) => {
+    sc(temple, 0.18, 0.26, 2.6, std(0x6b4a2f), x, 4.6, z, { seg: 8, cast: false });
+    ss(temple, 1.5, GREEN, x, 6.6, z, { scale: [1, 0.85, 1], cast: false });
+    ss(temple, 1.05, GREEN, x + 1.0, 5.9, z + 0.5, { cast: false });
+  });
+
+  // collect every temple material so the vision can fade as one
+  const mats = [];
+  temple.traverse(o => {
+    if (o.isMesh) {
+      o.castShadow = false; o.receiveShadow = false;
+      (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => {
+        if (m && !mats.includes(m)) {
+          m.transparent = true;
+          if (m.userData.baseOpacity === undefined) m.userData.baseOpacity = m.opacity ?? 1;
+          mats.push(m);
+        }
+      });
+    }
+  });
+  freezeStatic(temple); // rigid miniature — only the root group moves
+
+  // soft golden halo behind the temple + an orbiting bead ring around the domes
+  const haloMat = new THREE.MeshBasicMaterial({ color: 0xffc95e, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+  const halo = new THREE.Mesh(new THREE.SphereGeometry(7.6, 24, 16), haloMat);
+  halo.position.set(0, 4.6, -3.6); halo.scale.set(1.3, 1.0, 0.32); halo.renderOrder = 2; root.add(halo);
+  const ringGroup = new THREE.Group(); ringGroup.position.set(0.4, 5.6, -0.4); root.add(ringGroup);
+  const beadGeo = new THREE.SphereGeometry(0.17, 8, 6);
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2;
+    const bead = new THREE.Mesh(beadGeo, haloMat);
+    bead.position.set(Math.cos(a) * 6.6, Math.sin(a) * 4.4, 0);
+    ringGroup.add(bead);
+  }
+  ringGroup.renderOrder = 3;
+
+  // volumetric-feel god rays: additive tilted cones falling from the domes
+  const rayMat = new THREE.MeshBasicMaterial({ color: 0xffd98a, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+  const rayGeo = new THREE.ConeGeometry(1.15, 13, 12, 1, true);
+  const rays = [];
+  [[-4.2, -1, 0.30, 0.07], [-1.6, 0.6, 0.12, -0.08], [1.2, -0.6, -0.08, 0.10], [4.3, 0, -0.28, -0.04], [0.2, 1.6, 0.0, 0.18], [-7.5, 0.5, 0.42, 0.12]].forEach(([x, z, rz, rx]) => {
+    const ray = new THREE.Mesh(rayGeo, rayMat);
+    ray.position.set(x, 0.4, z); ray.rotation.z = rz; ray.rotation.x = rx;
+    ray.renderOrder = 4; root.add(ray); rays.push(ray);
+  });
+
+  // cloud bank cradling the base + a few distant companion clouds
+  const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0, roughness: 1, depthWrite: false });
+  const clouds = new THREE.Group(); root.add(clouds);
+  const cloudGeoShared = new THREE.SphereGeometry(1, 14, 10);
+  [[-6.5, -0.6, 1.5, 0], [-3.4, -1.1, 0.5, 0], [0, -1.3, 1.8, 0], [3.6, -1.0, -0.4, 0], [6.8, -0.5, 1.4, 0],
+   [-2, 0.2, 3.2, 0], [2.4, 0.1, 3.4, 0], [-9.5, 2.6, -3, 1], [9.8, 3.0, -2.6, 1], [-5.5, 5.2, -4.5, 1], [6.2, 6.0, -4.2, 1]
+  ].forEach(([x, y, z, far]) => {
+    const c = new THREE.Mesh(cloudGeoShared, cloudMat);
+    const s = far ? 2.6 : 1.7;
+    c.position.set(x, y, z); c.scale.set(s * 1.7, s * 0.52, s * 1.05);
+    c.castShadow = false; c.receiveShadow = false; c.renderOrder = 1;
+    clouds.add(c);
+  });
+
+  // drifting golden motes (one Points draw call; the group slowly rotates)
+  let seed = 1234567;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+  const N = 80, pos = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) {
+    const a = rnd() * Math.PI * 2, r = 2 + rnd() * 8;
+    pos[i * 3] = Math.cos(a) * r;
+    pos[i * 3 + 1] = -1.5 + rnd() * 11;
+    pos[i * 3 + 2] = Math.sin(a) * r * 0.55;
+  }
+  const pGeo = new THREE.BufferGeometry();
+  pGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const particleMat = new THREE.PointsMaterial({ color: 0xffd76a, size: 0.22, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true });
+  const particles = new THREE.Points(pGeo, particleMat);
+  particles.position.set(0, 2, 0); particles.renderOrder = 5; particles.frustumCulled = false;
+  root.add(particles);
+
+  return { group: root, temple, mats, goldMat: GOLD, rays, rayMat, haloMat, ringGroup, clouds, cloudMat, particles, particleMat };
+}
