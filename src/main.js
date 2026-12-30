@@ -56,19 +56,58 @@ renderer.shadowMap.type = (profile.settings.quality === 'low' || (profile.settin
   ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.12;
+renderer.toneMappingExposure = 1.28; // brighter, high-key daylight pop (mobile-runner look); ACES keeps highlights filmic
 container.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x8fcbe8);
-scene.fog = new THREE.Fog(0xa8d2e6, 52, 138);
+scene.background = new THREE.Color(0x6fc3f2);
+scene.fog = new THREE.Fog(0x9fd4ef, 48, 135);
+// Gradient sky dome (vivid azure zenith → soft mid-blue → warm golden horizon),
+// drawn behind everything; one cheap draw keeps the whole sky in a bright,
+// saturated daylight palette at any camera angle.
+{
+  const skyMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: {
+      top: { value: new THREE.Color(0x1f9be0) },
+      mid: { value: new THREE.Color(0x8fd3f5) },
+      horizon: { value: new THREE.Color(0xffe9c2) },
+    },
+    vertexShader: 'varying vec3 vPos; void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform vec3 top; uniform vec3 mid; uniform vec3 horizon; varying vec3 vPos;' +
+      'void main(){ float h = normalize(vPos).y;' +
+      ' vec3 col = mix(horizon, mid, smoothstep(0.0, 0.28, h));' +
+      ' col = mix(col, top, smoothstep(0.22, 0.75, h));' +
+      ' col = mix(col, horizon * 0.92, smoothstep(0.0, -0.25, h));' +
+      ' gl_FragColor = vec4(col, 1.0); }',
+  });
+  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(175, 24, 12), skyMat);
+  skyDome.frustumCulled = false; skyDome.renderOrder = -10;
+  scene.add(skyDome);
+  // soft sun glow high ahead-left (pure backdrop dressing; canvas-guarded)
+  try {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const g2 = c.getContext('2d');
+    const grad = g2.createRadialGradient(64, 64, 2, 64, 64, 64);
+    grad.addColorStop(0, 'rgba(255,244,200,1)');
+    grad.addColorStop(0.35, 'rgba(255,220,150,0.55)');
+    grad.addColorStop(1, 'rgba(255,210,120,0)');
+    g2.fillStyle = grad; g2.fillRect(0, 0, 128, 128);
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+    const mkGlow = (scale, opacity) => {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+      sp.scale.set(scale, scale, 1); sp.position.set(-38, 58, -150); scene.add(sp);
+    };
+    mkGlow(58, 0.75); mkGlow(20, 0.9);
+  } catch (e) { /* backdrop glow is optional dressing */ }
+}
 
 const camera = new THREE.PerspectiveCamera(66, 1, 0.1, 190); // far plane tightened: hills/clouds are the farthest content
 camera.position.set(3, 2.4, 6);
 
-const hemi = new THREE.HemisphereLight(0xd6ecff, 0x8a7a52, 1.15);
+const hemi = new THREE.HemisphereLight(0xbfe6ff, 0xffd9a0, 1.35); // vivid sky-blue/warm-ground bounce
 scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xfff1cf, 2.1);
+const sun = new THREE.DirectionalLight(0xffe3b0, 2.45); // warm golden sunlight
 sun.position.set(16, 28, 14);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
@@ -81,8 +120,8 @@ scene.add(sun); scene.add(sun.target);
 
 // distant Champaran hills (static far backdrop, both ends for menu/play views)
 {
-  const hillMat = new THREE.MeshStandardMaterial({ color: 0x7fa8a0, roughness: 1 });
-  const hillMat2 = new THREE.MeshStandardMaterial({ color: 0x93b8a6, roughness: 1 });
+  const hillMat = new THREE.MeshStandardMaterial({ color: 0x5fae9d, roughness: 1 });
+  const hillMat2 = new THREE.MeshStandardMaterial({ color: 0x74bd8a, roughness: 1 });
   [[-38, -118, 34, 13], [4, -126, 44, 17], [44, -112, 30, 11], [-30, 96, 36, 12], [26, 104, 40, 15]].forEach(([x, z, w, h], i) => {
     const hill = new THREE.Mesh(new THREE.ConeGeometry(w, h, 7), i % 2 ? hillMat : hillMat2);
     hill.position.set(x, h / 2 - 1, z); hill.scale.z = 0.45;
@@ -128,7 +167,7 @@ function makePool(key, factory, prewarm) {
     releaseAll() { [...active].forEach(this.release); },
   };
 }
-const VEHICLE_COLORS = [0xf2f2ee, 0xc0392b, 0x2e6da4, 0xd9b23a, 0x7a8894, 0x3d9970, 0xe8e2d2];
+const VEHICLE_COLORS = [0xffffff, 0xe83a30, 0x1f7fe0, 0xffc21c, 0x9fb4c4, 0x20b26b, 0xff8c1a]; // saturated candy palette
 const vehiclePools = {};
 ['car', 'bus', 'truck', 'bolero', 'scorpio'].forEach((t, ti) => {
   const n = (t === 'bus' || t === 'truck') ? 2 : (t === 'car' ? 5 : 3);

@@ -28,7 +28,7 @@ function facadeTexture({ base, shop = null, floors = 2, cols = 3, shutter = fals
       const x = 22 + col * (212 / cols);
       g.fillStyle = '#f4efe2'; g.fillRect(x - 3, y - 3, 40, 46);
       g.fillStyle = '#26313d'; g.fillRect(x, y, 34, 40);
-      g.fillStyle = 'rgba(160,210,235,0.5)'; g.fillRect(x + 3, y + 3, 12, 14);
+      g.fillStyle = 'rgba(140,220,255,0.65)'; g.fillRect(x + 3, y + 3, 12, 14);
     }
   }
   if (shop) {
@@ -48,15 +48,15 @@ let _dashTex = null, _dashMat = null;
 function facades() {
   if (_facades) return _facades;
   _facades = [
-    facadeTexture({ base: '#f3e2c2', floors: 2 }),
-    facadeTexture({ base: '#f6cdd8', floors: 2 }),
-    facadeTexture({ base: '#bfe0d8', floors: 3 }),
-    facadeTexture({ base: '#e8d9b0', floors: 2 }),
-    facadeTexture({ base: '#d9c6a5', floors: 3 }),
+    facadeTexture({ base: '#f7d774', floors: 2 }),
+    facadeTexture({ base: '#ffb3c7', floors: 2 }),
+    facadeTexture({ base: '#a5e8d5', floors: 3 }),
+    facadeTexture({ base: '#ffe08a', floors: 2 }),
+    facadeTexture({ base: '#ffc98f', floors: 3 }),
     facadeTexture({ base: '#ffffff', floors: 2, shop: { text: 'चाय • TEA STALL', fg: '#8a3b12' } }),
     facadeTexture({ base: '#f2e8ce', floors: 2, shop: { text: 'HOTEL ARERAJ', bg: '#1565c0', fg: '#ffffff' } }),
-    facadeTexture({ base: '#e6d3ae', floors: 1, shop: { text: 'मिठाई • SWEETS', bg: '#ffe3a3', fg: '#7a3b00' }, shutter: true }),
-    facadeTexture({ base: '#d8e4ea', floors: 2, shop: { text: 'MOBILE SHOP', bg: '#26313d', fg: '#7fd4ff' } }),
+    facadeTexture({ base: '#ffd9a0', floors: 1, shop: { text: 'मिठाई • SWEETS', bg: '#ffc93e', fg: '#7a3b00' }, shutter: true }),
+    facadeTexture({ base: '#bfe6f5', floors: 2, shop: { text: 'MOBILE SHOP', bg: '#26313d', fg: '#7fd4ff' } }),
     facadeTexture({ base: '#efe0c8', floors: 1, shop: { text: 'किराना STORE', fg: '#2e6b2e' }, shutter: true }),
     facadeTexture({ base: '#f6e7d4', floors: 1, shop: { text: 'पन • PAAN & TEA', fg: '#6a1f4d' } }),
     facadeTexture({ base: '#ffffff', floors: 3, shop: { text: 'SHRI SOMESHWAR BHOJANALAY', bg: '#fff3e0', fg: '#8a3b12' } }),
@@ -65,19 +65,19 @@ function facades() {
 }
 
 const MATS = {
-  asphalt: new THREE.MeshStandardMaterial({ color: 0x3d434b, roughness: 0.95 }),
-  lineW: new THREE.MeshStandardMaterial({ color: 0xf2f0e4, roughness: 0.8 }),
-  lineY: new THREE.MeshStandardMaterial({ color: 0xf2c230, roughness: 0.8 }),
-  shoulder: new THREE.MeshStandardMaterial({ color: 0xd9c9a3, roughness: 1 }),
-  walk: new THREE.MeshStandardMaterial({ color: 0xbfb49a, roughness: 1 }),
-  grassA: new THREE.MeshStandardMaterial({ color: 0x7fa352, roughness: 1 }),
-  grassB: new THREE.MeshStandardMaterial({ color: 0x93aa58, roughness: 1 }),
-  field: new THREE.MeshStandardMaterial({ color: 0xb7a86b, roughness: 1 }),
+  asphalt: new THREE.MeshStandardMaterial({ color: 0x46505c, roughness: 0.92 }),
+  lineW: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75 }),
+  lineY: new THREE.MeshStandardMaterial({ color: 0xffc21c, roughness: 0.7, emissive: 0x664d00, emissiveIntensity: 0.35 }),
+  shoulder: new THREE.MeshStandardMaterial({ color: 0xe6cf9e, roughness: 1 }),
+  walk: new THREE.MeshStandardMaterial({ color: 0xd8c39a, roughness: 1 }),
+  grassA: new THREE.MeshStandardMaterial({ color: 0x69b34c, roughness: 1 }),
+  grassB: new THREE.MeshStandardMaterial({ color: 0x7fc85a, roughness: 1 }),
+  field: new THREE.MeshStandardMaterial({ color: 0xd9b95e, roughness: 1 }),
   trunk: new THREE.MeshStandardMaterial({ color: 0x6b4a2f, roughness: 1 }),
-  leafA: new THREE.MeshStandardMaterial({ color: 0x4e7a3a, roughness: 1 }),
-  leafB: new THREE.MeshStandardMaterial({ color: 0x5d8a45, roughness: 1 }),
-  pole: new THREE.MeshStandardMaterial({ color: 0x707a84, roughness: 0.7, metalness: 0.4 }),
-  roof: new THREE.MeshStandardMaterial({ color: 0x9c7b63, roughness: 1 }),
+  leafA: new THREE.MeshStandardMaterial({ color: 0x2f9e44, roughness: 1 }),
+  leafB: new THREE.MeshStandardMaterial({ color: 0x43b04f, roughness: 1 }),
+  pole: new THREE.MeshStandardMaterial({ color: 0x8b98a5, roughness: 0.65, metalness: 0.4 }),
+  roof: new THREE.MeshStandardMaterial({ color: 0xc65b3a, roughness: 1 }) // terracotta rooftops,
 };
 
 // Perf: geometries/materials for repeated segment parts are built once and
@@ -103,6 +103,12 @@ function wallMat(tex) {
   return m;
 }
 const _tankMat = new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.7 });
+// Festive pennant strings (pure decoration — shared geometry/materials, frozen
+// with their segment like every other static mesh).
+const _flagGeo = new THREE.ConeGeometry(0.24, 0.6, 3);
+const _flagStringGeo = new THREE.CylinderGeometry(0.03, 0.03, 12.4, 6);
+const _flagMats = [0xe83a30, 0xff7a1a, 0xffc21c, 0x20b26b, 0x1f9be0, 0xff6fb5].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 }));
+const _flagStringMat = new THREE.MeshStandardMaterial({ color: 0x8a5a3a, roughness: 1 });
 
 function addBuilding(group, rand, side, z) {
   const f = facades(); const tex = f[Math.floor(rand() * f.length)];
@@ -180,7 +186,7 @@ function buildSegment(seed) {
     const c = document.createElement('canvas'); c.width = 32; c.height = 128;
     const g2 = c.getContext('2d');
     g2.clearRect(0, 0, 32, 128);
-    g2.fillStyle = '#f2c230'; g2.fillRect(4, 8, 24, 58);
+    g2.fillStyle = '#ffd21f'; g2.fillRect(4, 8, 24, 58);
     _dashTex = new THREE.CanvasTexture(c);
     _dashTex.wrapT = THREE.RepeatWrapping; _dashTex.repeat.set(1, SEG_LEN / 4);
     _dashTex.colorSpace = THREE.SRGBColorSpace;
@@ -190,6 +196,20 @@ function buildSegment(seed) {
     const strip = new THREE.Mesh(GEO_ENV.dashStrip, _dashMat);
     strip.rotation.x = -Math.PI / 2; strip.position.set(x, 0.035, 0); strip.receiveShadow = true; roadG.add(strip);
   });
+
+  // festive bunting across the road on some segments (high above play, pure colour)
+  if (rand() > 0.45) {
+    const bz = (rand() - 0.5) * SEG_LEN * 0.7;
+    const str = new THREE.Mesh(_flagStringGeo, _flagStringMat);
+    str.rotation.z = Math.PI / 2; str.position.set(0, 6.25, bz); roadG.add(str);
+    for (let i = 0; i < 11; i++) {
+      const fx = -5.75 + i * 1.15;
+      const sag = Math.sin((i / 10) * Math.PI) * 0.38;
+      const fl = new THREE.Mesh(_flagGeo, _flagMats[i % _flagMats.length]);
+      fl.position.set(fx, 6.12 - sag, bz); fl.rotation.x = Math.PI; fl.scale.z = 0.3;
+      fl.castShadow = false; roadG.add(fl);
+    }
+  }
 
   // buildings both sides (2 each, sometimes 1 + tree)
   const sides = [[-1, leftG], [1, rightG]];
@@ -224,7 +244,7 @@ export function buildStartArch() {
   [-5.6, 5.6].forEach(x => {
     const p = new THREE.Mesh(new THREE.BoxGeometry(0.9, 5.2, 0.9), new THREE.MeshStandardMaterial({ color: 0xf7f1e6, roughness: 0.9 }));
     p.position.set(x, 2.6, 0); p.castShadow = true; g.add(p);
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.85, 0.9, 4), new THREE.MeshStandardMaterial({ color: 0xe8552a, roughness: 0.8 }));
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.85, 0.9, 4), new THREE.MeshStandardMaterial({ color: 0xff6a1a, roughness: 0.8 }));
     cap.position.set(x, 5.6, 0); cap.rotation.y = Math.PI / 4; cap.castShadow = true; g.add(cap);
   });
   const beam = new THREE.Mesh(new THREE.BoxGeometry(12.4, 1.25, 0.7), new THREE.MeshStandardMaterial({ color: 0x0a6b35, roughness: 0.85 }));
@@ -249,7 +269,7 @@ export class Environment {
     this.archActive = true;
     // clouds
     this.clouds = [];
-    const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: 0.92 });
+    const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: 0.96, emissive: 0xffffff, emissiveIntensity: 0.28 }); // bright puffy clouds
     const crand = rng(4242);
     for (let i = 0; i < 9; i++) {
       const cl = new THREE.Group();
@@ -258,7 +278,7 @@ export class Environment {
         const r = 2 + crand() * 2.2;
         const s = new THREE.Mesh(GEO_ENV.unitSphere, cloudMat);
         s.position.set(k * 2.6 - n, crand() * 0.8, (crand() - 0.5) * 2);
-        s.scale.set(r, r * 0.45, r); cl.add(s);
+        s.scale.set(r, r * 0.55, r); // puffier cl.add(s);
       }
       freezeStatic(cl);
       cl.position.set((crand() - 0.5) * 90, 24 + crand() * 12, -30 - crand() * 110);
