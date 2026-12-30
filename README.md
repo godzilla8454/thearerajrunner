@@ -78,10 +78,20 @@ MAP_NOTES.md        Map honesty sheet: verified references vs. missing GIS data
 ## 🔊 Volumes & saves
 Music and Mahadev volumes (and mutes) persist in the guest profile. Quality setting: Auto / High / Low — Auto caps resolution & shadows on low-end Android.
 
+## ⚡ Performance optimizations
+Visuals and features are unchanged; the work targets CPU/GPU load so low-end Android holds a steadier frame rate:
+- **Adaptive quality governor** — measures real FPS during play and steps pixel ratio down (2.0 → 1.0), then shadow map size (2048 → 1024), then shadows off, only when the device actually struggles; it steps back up when headroom returns. Known low-end devices also start with cheaper PCF shadows and a 1.35 pixel-ratio cap.
+- **Shared geometries & materials** — every repeated box/cylinder/sphere/plane size is built once and reused across pooled vehicles, coins, barriers, power-ups, temple and road segments (≈750 pooled/environment meshes share ~177 unique geometries, uploaded to the GPU once instead of per instance — no first-spawn hitches).
+- **Frozen local matrices** — static children of vehicles, barriers, coins, power-ups, the temple, road segments, arch and clouds no longer compose matrices every frame; only their parent groups move.
+- **Zero-allocation hot paths** — pooled obstacles/coins/power-ups/particles (rotating freelist cursor), cached HUD text (DOM touched only when values change), cached power-up chip element refs with `scaleX` bars, no per-frame `Object.keys`/locale formatting.
+- **Culling** — road segments beyond fog range or fully behind the camera skip scene traversal entirely; tighter far plane (190); reduced boot prewarm (coins/power-ups top up on demand from the shared-geometry factories).
+- **No wasted draws** — paused and game-over screens stop rendering the 3D scene (one refresh after resize), instead of redrawing a frozen frame 60×/s.
+
 ## 🧪 Testing (actually run during development)
 - ✅ Syntax-checked all JS modules; cross-checked every DOM id used in JS exists in `index.html`.
 - ✅ Node logic tests: Guest ID format, coin/score/distance banking, persistence across a simulated reload, settings persistence, reset-keeps-ID.
 - ✅ Executed every model builder headlessly with real Three.js: Godzilla, car/bus/truck/Bolero/Scorpio, barriers, coin, all six power-up/board models, the Mandir (122 meshes, pond on the right), and the full environment (update/recycle/reset cycles).
 - ✅ Full-game runtime simulation (jsdom + stubbed renderer, autopilot player): boot→menu→PLAY, distance/speed, lane change, jump/land, slide, hoverboard activation, pause/resume, **temple event fires with invincibility = 10.0 s and expires correctly**, banner shown, Mahadev audio state stops, mid-run checkpoint saving to localStorage, collision → GAME OVER panel, run banked exactly once.
 - ✅ Served locally: all assets return HTTP 200; missing `audio/*.mp3` correctly 404s into the embed/synth fallback.
+- ✅ **Re-run after the performance pass:** all model-builder tests (plus new checks — geometry sharing between vehicle instances, frozen matrices on vehicles/coins/power-ups/segments) and the full autopilot runtime suite (boot, controls, hoverboard, pause, temple 10 s event, checkpoint saving, collision→game-over banking) pass unchanged.
 - ⚠️ Not exercisable in the dev sandbox (outbound hosts restricted): real-device WebGL rendering/performance and the live YouTube embed playback — please confirm those in the preview on your phone. The audio source line in Settings always shows which backend is active (local file / YouTube embed / synth placeholder).

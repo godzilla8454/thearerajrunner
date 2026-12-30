@@ -4,29 +4,60 @@
 import * as THREE from 'three';
 
 // ---------------------------------------------------------------- helpers
+// Perf: materials AND geometries are cached/shared. Pooled vehicles, coins and
+// barriers reuse identical dimensions constantly — sharing one BufferGeometry
+// per size cuts GPU buffers, allocation/GC churn and first-render hitches.
 const MAT = {};
 function mat(color, opts = {}) {
-  const key = color + JSON.stringify(opts);
-  if (!MAT[key]) MAT[key] = new THREE.MeshStandardMaterial({ color, roughness: opts.roughness ?? 0.85, metalness: opts.metalness ?? 0.0, ...(opts.emissive ? { emissive: opts.emissive, emissiveIntensity: opts.emissiveIntensity ?? 0.6 } : {}), ...(opts.flat ? { flatShading: true } : {}) });
+  const rough = opts.roughness ?? 0.85, metal = opts.metalness ?? 0.0;
+  const key = color + '|' + rough + '|' + metal + '|' + (opts.emissive || 0) + '|' + (opts.emissiveIntensity ?? 0.6) + '|' + (opts.flat ? 1 : 0);
+  if (!MAT[key]) MAT[key] = new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, ...(opts.emissive ? { emissive: opts.emissive, emissiveIntensity: opts.emissiveIntensity ?? 0.6 } : {}), ...(opts.flat ? { flatShading: true } : {}) });
   return MAT[key];
 }
+const GEO = new Map();
+function cachedGeo(key, maker) {
+  let g = GEO.get(key);
+  if (!g) { g = maker(); GEO.set(key, g); }
+  return g;
+}
 function box(parent, w, h, d, color, x = 0, y = 0, z = 0, opts = {}) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), opts.material || mat(color, opts));
+  const geo = cachedGeo('b' + w + ',' + h + ',' + d, () => new THREE.BoxGeometry(w, h, d));
+  const m = new THREE.Mesh(geo, opts.material || mat(color, opts));
   m.position.set(x, y, z); if (opts.rx) m.rotation.x = opts.rx; if (opts.ry) m.rotation.y = opts.ry; if (opts.rz) m.rotation.z = opts.rz;
   m.castShadow = opts.cast !== false; m.receiveShadow = true;
   parent.add(m); return m;
 }
 function cyl(parent, r1, r2, h, color, x = 0, y = 0, z = 0, opts = {}) {
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, h, opts.seg || 14), opts.material || mat(color, opts));
+  const seg = opts.seg || 14;
+  const geo = cachedGeo('c' + r1 + ',' + r2 + ',' + h + ',' + seg, () => new THREE.CylinderGeometry(r1, r2, h, seg));
+  const m = new THREE.Mesh(geo, opts.material || mat(color, opts));
   m.position.set(x, y, z); if (opts.rx) m.rotation.x = opts.rx; if (opts.ry) m.rotation.y = opts.ry; if (opts.rz) m.rotation.z = opts.rz;
   m.castShadow = opts.cast !== false; m.receiveShadow = true;
   parent.add(m); return m;
 }
 function sph(parent, r, color, x = 0, y = 0, z = 0, opts = {}) {
-  const m = new THREE.Mesh(new THREE.SphereGeometry(r, opts.seg || 16, opts.seg2 || 12), opts.material || mat(color, opts));
+  const seg = opts.seg || 16, seg2 = opts.seg2 || 12;
+  const geo = cachedGeo('s' + r + ',' + seg + ',' + seg2, () => new THREE.SphereGeometry(r, seg, seg2));
+  const m = new THREE.Mesh(geo, opts.material || mat(color, opts));
   m.position.set(x, y, z); if (opts.scale) m.scale.set(...opts.scale);
   m.castShadow = opts.cast !== false; m.receiveShadow = true;
   parent.add(m); return m;
+}
+
+/**
+ * Freeze the LOCAL matrices of a group's static descendants.
+ * Only the group itself animates from then on, so the renderer skips composing
+ * hundreds of local matrices every frame (they're baked once). Animated child
+ * meshes can be excluded via the `except` Set. Used for vehicles, barriers,
+ * coins, power-ups, temple and environment segments.
+ */
+export function freezeStatic(root, except = null) {
+  root.traverse(o => {
+    if (o.isMesh && (!except || !except.has(o))) {
+      o.matrixAutoUpdate = false;
+      o.updateMatrix();
+    }
+  });
 }
 
 export function makeTextTexture(lines, { w = 512, h = 160, bg = '#ffffff', fg = '#222222', accent = null, fontPx = 52 } = {}) {
@@ -47,7 +78,8 @@ export function makeTextTexture(lines, { w = 512, h = 160, bg = '#ffffff', fg = 
 }
 export function signPlane(parent, w, h, lines, opts, x, y, z, ry = 0) {
   const tex = makeTextTexture(lines, opts);
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 }));
+  const geo = cachedGeo('p' + w.toFixed(2) + ',' + h.toFixed(2), () => new THREE.PlaneGeometry(w, h));
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 }));
   m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = false; m.receiveShadow = true;
   parent.add(m); return m;
 }
@@ -88,7 +120,7 @@ export function buildGodzilla() {
   // head
   const head = new THREE.Group(); head.position.set(0, 2.02, -0.06); body.add(head);
   sph(head, 0.40, HIDE, 0, 0.08, -0.08, { scale: [0.95, 0.88, 1.15] });
-  const snout = box(head, 0.52, 0.34, 0.52, HIDE, 0, -0.02, -0.48); snout.geometry.translate(0, 0, 0);
+  box(head, 0.52, 0.34, 0.52, HIDE, 0, -0.02, -0.48); // snout
   sph(head, 0.27, HIDE, 0, -0.02, -0.70, { scale: [1.05, 0.72, 0.7] });
   // jaw
   const jaw = new THREE.Group(); jaw.position.set(0, -0.16, -0.18); head.add(jaw);
@@ -178,8 +210,7 @@ export function buildGodzilla() {
 // ---- attachments ---------------------------------------------------------
 export function buildHoverboard() {
   const g = new THREE.Group();
-  const deck = box(g, 0.95, 0.09, 1.45, 0xff7a1a, 0, 0, 0);
-  deck.geometry = new THREE.BoxGeometry(0.95, 0.09, 1.45, 1, 1, 1);
+  box(g, 0.95, 0.09, 1.45, 0xff7a1a, 0, 0, 0);
   box(g, 0.80, 0.05, 1.25, 0x27324d, 0, 0.07, 0);
   // glowing edge strips
   [-0.49, 0.49].forEach(x => box(g, 0.05, 0.05, 1.35, 0x35e0ff, x, 0.01, 0, { emissive: 0x18b8dd, emissiveIntensity: 1.4, cast: false }));
@@ -191,6 +222,7 @@ export function buildHoverboard() {
   // nose stripe
   box(g, 0.6, 0.04, 0.10, 0xffffff, 0, 0.10, -0.55, { cast: false });
   g.position.y = 0.16;
+  freezeStatic(g); // only the board group itself bobs
   return g;
 }
 
@@ -207,6 +239,7 @@ export function buildJetpack() {
     fl.position.set(x, -0.66, 0.16); fl.rotation.x = Math.PI; g.add(fl); flames.push(fl);
   });
   g.position.set(0, 1.52, 0.46);
+  freezeStatic(g, new Set(flames)); // flames keep scaling every frame
   return { group: g, flames };
 }
 
@@ -244,10 +277,14 @@ function wheel(parent, x, y, z, r = 0.34, w = 0.22) {
   cyl(parent, r * 0.5, r * 0.5, w + 0.02, 0xb9c0c9, x, y, z, { rz: Math.PI / 2, seg: 12, metalness: 0.5, roughness: 0.4 });
   return t;
 }
-let _plateTex = null;
+let _plateTex = null, _plateMat = null;
 function plate(parent, y, z, w = 0.62) {
-  if (!_plateTex) _plateTex = makeTextTexture(['BR 05 ARERAJ'], { w: 256, h: 80, bg: '#f7f7f2', fg: '#1c2733', fontPx: 44 });
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 0.3), new THREE.MeshStandardMaterial({ map: _plateTex, roughness: 0.6 }));
+  if (!_plateMat) {
+    _plateTex = makeTextTexture(['BR 05 ARERAJ'], { w: 256, h: 80, bg: '#f7f7f2', fg: '#1c2733', fontPx: 44 });
+    _plateMat = new THREE.MeshStandardMaterial({ map: _plateTex, roughness: 0.6 });
+  }
+  const geo = cachedGeo('p' + w.toFixed(2) + ',' + (w * 0.3).toFixed(2), () => new THREE.PlaneGeometry(w, w * 0.3));
+  const m = new THREE.Mesh(geo, _plateMat);
   m.position.set(0, y, z); m.castShadow = false; parent.add(m); return m;
 }
 function headlights(parent, y, z, spread = 0.62, w = 0.34) {
@@ -328,48 +365,57 @@ export function buildVehicle(type, color = 0xffffff) {
   }
   g.userData.dims = dims;
   g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
+  freezeStatic(g); // wheels/body are rigid — only the vehicle group moves (or spins when smashed)
   return g;
 }
 
 // ---------------------------------------------------------------- BARRIERS
+let _stripeMat = null;
+function stripeMat() {
+  if (!_stripeMat) _stripeMat = new THREE.MeshStandardMaterial({ map: stripeTexture(), roughness: 0.8 });
+  return _stripeMat;
+}
 export function buildLowBarrier() {
   const g = new THREE.Group();
-  const tex = stripeTexture();
-  const plank = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.5, 0.12), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8 }));
+  const plank = new THREE.Mesh(cachedGeo('b2.05,0.5,0.12', () => new THREE.BoxGeometry(2.05, 0.5, 0.12)), stripeMat());
   plank.position.y = 0.62; plank.castShadow = true; g.add(plank);
   [-0.85, 0.85].forEach(x => {
     const leg1 = box(g, 0.09, 1.0, 0.09, 0x5a4632, x, 0.45, 0.22); leg1.rotation.x = 0.35;
     const leg2 = box(g, 0.09, 1.0, 0.09, 0x5a4632, x, 0.45, -0.22); leg2.rotation.x = -0.35;
   });
   g.userData.dims = { w: 2.05, d: 0.6, h: 0.9 };
+  freezeStatic(g);
   return g;
 }
 export function buildOverheadBarrier() {
   const g = new THREE.Group();
   [-1.02, 1.02].forEach(x => cyl(g, 0.07, 0.07, 2.5, 0x6b4a2f, x, 1.25, 0, { seg: 8 }));
-  const tex = stripeTexture();
-  const banner = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.85, 0.10), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8 }));
+  const banner = new THREE.Mesh(cachedGeo('b2.2,0.85,0.1', () => new THREE.BoxGeometry(2.2, 0.85, 0.10)), stripeMat());
   banner.position.y = 1.85; banner.castShadow = true; g.add(banner);
   signPlane(g, 1.9, 0.55, ['⚠ झुको • DUCK ⚠'], { w: 512, h: 144, bg: '#ffb52e', fg: '#5a2c00', fontPx: 54 }, 0, 1.85, 0.06);
   g.userData.dims = { w: 2.2, d: 0.5, h: 2.3, clearance: 1.35 };
+  freezeStatic(g);
   return g;
 }
 
 // ---------------------------------------------------------------- COIN
-let _coinGeo = null, _coinMat = null, _coinTex = null;
+let _coinGeo = null, _coinMat = null, _coinFaceGeo = null, _coinFaceMat = null;
 export function buildCoin() {
   const g = new THREE.Group();
   if (!_coinGeo) {
     _coinGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.09, 20);
     _coinMat = new THREE.MeshStandardMaterial({ color: 0xffc933, metalness: 0.75, roughness: 0.28, emissive: 0x8a5f00, emissiveIntensity: 0.35 });
-    _coinTex = makeTextTexture(['₹'], { w: 128, h: 128, bg: '#ffc933', fg: '#8a5f00', fontPx: 84 });
+    const coinTex = makeTextTexture(['₹'], { w: 128, h: 128, bg: '#ffc933', fg: '#8a5f00', fontPx: 84 });
+    _coinFaceGeo = new THREE.CircleGeometry(0.30, 20);
+    _coinFaceMat = new THREE.MeshStandardMaterial({ map: coinTex, roughness: 0.4, metalness: 0.4 });
   }
   const disc = new THREE.Mesh(_coinGeo, _coinMat);
   disc.rotation.x = Math.PI / 2; disc.castShadow = false; g.add(disc);
   [-0.055, 0.055].forEach((z, i) => {
-    const face = new THREE.Mesh(new THREE.CircleGeometry(0.30, 20), new THREE.MeshStandardMaterial({ map: _coinTex, roughness: 0.4, metalness: 0.4 }));
+    const face = new THREE.Mesh(_coinFaceGeo, _coinFaceMat);
     face.position.z = z; if (i === 0) face.rotation.y = Math.PI; face.castShadow = false; g.add(face);
   });
+  freezeStatic(g); // the coin GROUP spins
   return g;
 }
 
@@ -427,6 +473,7 @@ export function buildPowerup(type) {
   const lp = signPlane(g, 1.55, 0.38, [label], { w: 384, h: 96, bg: '#ffffff', fg: lcolor, accent: lcolor, fontPx: 46 }, 0, 0.85, 0.12);
   lp.castShadow = false;
   g.userData.halo = halo;
+  freezeStatic(g, new Set([halo])); // halo keeps spinning; the rest is rigid
   return g;
 }
 
@@ -532,5 +579,6 @@ export function buildSomeshwarnathTemple() {
   });
 
   g.traverse(o => { if (o.isMesh) o.receiveShadow = true; });
+  freezeStatic(g); // 122 static meshes — only the temple group itself travels
   return g;
 }
