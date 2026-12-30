@@ -41,6 +41,7 @@ export class AudioManager {
     // synth state
     this._ctx = null; this._bgmGain = null; this._mahGain = null;
     this._synthTimer = null; this._synthStep = 0; this._mahNodes = [];
+    this._windGain = null; this._windLevel = 0; // speed-wind bed (created lazily on the shared ctx)
   }
 
   get bgmVolume() { return this.profile.settings.bgmMuted ? 0 : this.profile.settings.bgmVolume; }
@@ -180,6 +181,38 @@ export class AudioManager {
     // synth
     if (this._bgmGain) this._bgmGain.gain.value = (duckedBv / 100) * 0.35;
     if (this._mahGain) this._mahGain.gain.value = (mv / 100) * 0.5;
+    this._applyWind();
+  }
+  // ---- speed wind (air of the place): looped noise through a bandpass,
+  // loudness follows running speed; tied to the BGM volume/mute, silent when paused.
+  _ensureWind() {
+    if (!this._ctx || this._windGain) return;
+    try {
+      const len = 2 * this._ctx.sampleRate;
+      const buf = this._ctx.createBuffer(1, len, this._ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; last = (last + 0.03 * w) / 1.03; d[i] = (last * 3.2 + w * 0.25) * 0.7; } // pinkish noise
+      const src = this._ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+      const bp = this._ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 520; bp.Q.value = 0.45;
+      const g = this._ctx.createGain(); g.gain.value = 0;
+      src.connect(bp); bp.connect(g); g.connect(this._ctx.destination);
+      src.start();
+      this._windGain = g;
+    } catch (e) {}
+  }
+  _applyWind() {
+    try {
+      if (this._windGain && this._ctx) {
+        const t = this._bgmPlaying ? this._windLevel * 0.13 * (this.bgmVolume / 100) : 0;
+        this._windGain.gain.setTargetAtTime(t, this._ctx.currentTime, 0.3);
+      }
+    } catch (e) {}
+  }
+  setWind(level) {
+    this._windLevel = Math.max(0, Math.min(1, level || 0));
+    this._ensureWind();
+    this._applyWind();
   }
   setBgmVolume(v, muted) {
     this.profile.setSetting('bgmVolume', Math.max(0, Math.min(100, Math.round(v))));

@@ -56,12 +56,38 @@ renderer.shadowMap.type = (profile.settings.quality === 'low' || (profile.settin
   ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.28; // brighter, high-key daylight pop (mobile-runner look); ACES keeps highlights filmic
+renderer.toneMappingExposure = 1.15; // measured daylight range; ACES filmic roll-off
 container.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x6fc3f2);
-scene.fog = new THREE.Fog(0x9fd4ef, 48, 135);
+scene.background = new THREE.Color(0xa9c9d9);
+scene.fog = new THREE.Fog(0xb6c8cf, 42, 128); // hazy depth layers (near road sharp, far silhouettes pale)
+// Image-based light from a procedural equirect sky (gradient + soft clouds +
+// sun blob painted on a canvas, PMREM'd): the same sky lights every material.
+try {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 512;
+  const g2 = c.getContext('2d');
+  const grad = g2.createLinearGradient(0, 0, 0, 512);
+  grad.addColorStop(0, '#6fa8c8'); grad.addColorStop(0.42, '#a9c9d9'); grad.addColorStop(0.52, '#e6d9bd');
+  grad.addColorStop(0.58, '#8a7a5c'); grad.addColorStop(1, '#6e6250');
+  g2.fillStyle = grad; g2.fillRect(0, 0, 1024, 512);
+  const crand = (() => { let a = 4242; return () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; }; })();
+  for (let i = 0; i < 46; i++) { // soft cloud smudges in the upper sky
+    const x = crand() * 1024, y = 30 + crand() * 180, r = 24 + crand() * 70;
+    const cg = g2.createRadialGradient(x, y, 0, x, y, r);
+    cg.addColorStop(0, 'rgba(255,255,255,0.20)'); cg.addColorStop(1, 'rgba(255,255,255,0)');
+    g2.fillStyle = cg; g2.beginPath(); g2.arc(x, y, r, 0, 7); g2.fill();
+  }
+  const sg = g2.createRadialGradient(164, 150, 2, 164, 150, 90); // sun blob (front-left of the run)
+  sg.addColorStop(0, 'rgba(255,246,220,0.95)'); sg.addColorStop(0.25, 'rgba(255,236,190,0.45)'); sg.addColorStop(1, 'rgba(255,236,190,0)');
+  g2.fillStyle = sg; g2.fillRect(40, 40, 250, 220);
+  const skyTex = new THREE.CanvasTexture(c);
+  skyTex.mapping = THREE.EquirectangularReflectionMapping;
+  skyTex.colorSpace = THREE.SRGBColorSpace;
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromEquirectangular(skyTex).texture;
+  pmrem.dispose();
+} catch (e) { /* procedural sky light is best-effort dressing */ }
 // Gradient sky dome (vivid azure zenith → soft mid-blue → warm golden horizon),
 // drawn behind everything; one cheap draw keeps the whole sky in a bright,
 // saturated daylight palette at any camera angle.
@@ -69,9 +95,9 @@ scene.fog = new THREE.Fog(0x9fd4ef, 48, 135);
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: {
-      top: { value: new THREE.Color(0x1f9be0) },
-      mid: { value: new THREE.Color(0x8fd3f5) },
-      horizon: { value: new THREE.Color(0xffe9c2) },
+      top: { value: new THREE.Color(0x2e7cb8) },
+      mid: { value: new THREE.Color(0xa9c9d9) },
+      horizon: { value: new THREE.Color(0xe6d9bd) },
     },
     vertexShader: 'varying vec3 vPos; void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: 'uniform vec3 top; uniform vec3 mid; uniform vec3 horizon; varying vec3 vPos;' +
@@ -96,32 +122,32 @@ scene.fog = new THREE.Fog(0x9fd4ef, 48, 135);
     const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
     const mkGlow = (scale, opacity) => {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
-      sp.scale.set(scale, scale, 1); sp.position.set(-38, 58, -150); scene.add(sp);
+      sp.scale.set(scale, scale, 1); sp.position.set(-42, 52, -145); scene.add(sp);
     };
-    mkGlow(58, 0.75); mkGlow(20, 0.9);
+    mkGlow(44, 0.42); mkGlow(15, 0.55); // glow stays for the sun only, never the walls
   } catch (e) { /* backdrop glow is optional dressing */ }
 }
 
 const camera = new THREE.PerspectiveCamera(66, 1, 0.1, 190); // far plane tightened: hills/clouds are the farthest content
 camera.position.set(3, 2.4, 6);
 
-const hemi = new THREE.HemisphereLight(0xbfe6ff, 0xffd9a0, 1.35); // vivid sky-blue/warm-ground bounce
+const hemi = new THREE.HemisphereLight(0xbdd5e6, 0xb49b78, 0.75); // weak sky fill; the sun does the work
 scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xffe3b0, 2.45); // warm golden sunlight
-sun.position.set(16, 28, 14);
+const sun = new THREE.DirectionalLight(0xfff0d8, 3.0); // one strong low sun, ahead-left: bright side, dark side, long shadows toward the viewer
+sun.position.set(-22, 27, -34);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.camera.left = -26; sun.shadow.camera.right = 26;
 sun.shadow.camera.top = 30; sun.shadow.camera.bottom = -22;
 sun.shadow.camera.near = 2; sun.shadow.camera.far = 80;
 sun.shadow.bias = -0.0006;
-sun.target.position.set(0, 0, -8);
+sun.target.position.set(0, 0, -6);
 scene.add(sun); scene.add(sun.target);
 
 // distant Champaran hills (static far backdrop, both ends for menu/play views)
 {
-  const hillMat = new THREE.MeshStandardMaterial({ color: 0x5fae9d, roughness: 1 });
-  const hillMat2 = new THREE.MeshStandardMaterial({ color: 0x74bd8a, roughness: 1 });
+  const hillMat = new THREE.MeshStandardMaterial({ color: 0x718c7c, roughness: 1, envMapIntensity: 0.35 });
+  const hillMat2 = new THREE.MeshStandardMaterial({ color: 0x7d9784, roughness: 1, envMapIntensity: 0.35 });
   [[-38, -118, 34, 13], [4, -126, 44, 17], [44, -112, 30, 11], [-30, 96, 36, 12], [26, 104, 40, 15]].forEach(([x, z, w, h], i) => {
     const hill = new THREE.Mesh(new THREE.ConeGeometry(w, h, 7), i % 2 ? hillMat : hillMat2);
     hill.position.set(x, h / 2 - 1, z); hill.scale.z = 0.45;
@@ -167,7 +193,7 @@ function makePool(key, factory, prewarm) {
     releaseAll() { [...active].forEach(this.release); },
   };
 }
-const VEHICLE_COLORS = [0xffffff, 0xe83a30, 0x1f7fe0, 0xffc21c, 0x9fb4c4, 0x20b26b, 0xff8c1a]; // saturated candy palette
+const VEHICLE_COLORS = [0xf2f2ee, 0x7a2e2a, 0x2e4a66, 0xb8b4a8, 0x6b7a84, 0x3a3f45, 0x8a8f94]; // real-world car colours (white/red/navy/beige/grey), lacquer does the richness
 const vehiclePools = {};
 ['car', 'bus', 'truck', 'bolero', 'scorpio'].forEach((t, ti) => {
   const n = (t === 'bus' || t === 'truck') ? 2 : (t === 'car' ? 5 : 3);
@@ -205,6 +231,32 @@ function burst(x, y, z, color, n = 12, power = 5) {
     p.vel.set(rand(-1, 1) * power, rand(0.2, 1) * power * 1.2, rand(-1, 1) * power);
     p.spin = rand(-10, 10);
   }
+}
+// sunlit dust motes hanging in the air around the player (one Points draw)
+const DUST_N = 130;
+const dustPos = new Float32Array(DUST_N * 3);
+const dustVel = new Float32Array(DUST_N * 3);
+for (let i = 0; i < DUST_N; i++) {
+  dustPos[i * 3] = rand(-7, 7); dustPos[i * 3 + 1] = rand(0.2, 5.5); dustPos[i * 3 + 2] = rand(-20, 5);
+  dustVel[i * 3] = rand(-0.06, 0.06); dustVel[i * 3 + 1] = rand(0.02, 0.09); dustVel[i * 3 + 2] = rand(-0.03, 0.03);
+}
+const dustGeo = new THREE.BufferGeometry();
+dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+const dustPoints = new THREE.Points(dustGeo, new THREE.PointsMaterial({ color: 0xffe9c4, size: 0.055, transparent: true, opacity: 0.5, depthWrite: false, sizeAttenuation: true }));
+dustPoints.frustumCulled = false;
+scene.add(dustPoints);
+function updateDust(dt, worldSpeed) {
+  const arr = dustGeo.attributes.position.array;
+  for (let i = 0; i < DUST_N; i++) {
+    let x = arr[i * 3] + dustVel[i * 3] * dt;
+    let y = arr[i * 3 + 1] - dustVel[i * 3 + 1] * dt;
+    let z = arr[i * 3 + 2] + (dustVel[i * 3 + 2] + worldSpeed * 0.92) * dt; // air streams past as KING runs
+    if (x < G.playerX - 8) x += 16; else if (x > G.playerX + 8) x -= 16;
+    if (y < 0.12) y += 5.2; else if (y > 5.6) y -= 5.4;
+    if (z > 5) z -= 25; else if (z < -20) z += 25;
+    arr[i * 3] = x; arr[i * 3 + 1] = y; arr[i * 3 + 2] = z;
+  }
+  dustGeo.attributes.position.needsUpdate = true;
 }
 function updateParticles(dt) {
   for (const p of particles) {
@@ -461,6 +513,7 @@ function pauseGame() {
   $('pause-score').textContent = fmt(G.score);
   $('pause-distance').textContent = fmt(G.distance) + ' m';
   show('pause-menu', true);
+  try { audio.setWind(0); } catch (e) {}
   audio.pauseBGM();
 }
 function resumeGame() {
@@ -487,6 +540,7 @@ function gameOver(ob) {
   burst(G.playerX, 1.2, -0.5, 0xe8552a, 18, 6);
   burst(G.playerX, 1.2, -0.5, 0xffc933, 12, 4);
   announce('💥 CRASH!', 900);
+  try { audio.setWind(0); } catch (e) {}
   audio.pauseBGM();
   setTimeout(() => {
     if (state !== 'dying') return;
@@ -902,6 +956,9 @@ function animateKing(dt, worldSpeed) {
   if (state === 'menu' || state === 'loading') {
     // Idle showcase: breathing, weight shift, relaxed arms, glancing around.
     const br = Math.sin(G.time * 1.7);
+    if (g.eyeL && g.eyeR) { const bf = (G.time % 3.4) < 0.12 ? 0.18 : 1; g.eyeL.scale.y = g.eyeL.userData.baseScaleY * bf; g.eyeR.scale.y = g.eyeR.userData.baseScaleY * bf; }
+    g.body.position.x = damp(g.body.position.x, Math.sin(G.time * 0.55) * 0.025, 6, dt); // weight shifts hip to hip
+    g.body.rotation.y = damp(g.body.rotation.y, 0, 6, dt);
     g.body.rotation.x = damp(g.body.rotation.x, -0.03, 6, dt);
     g.body.rotation.z = damp(g.body.rotation.z, Math.sin(G.time * 0.55) * 0.02, 6, dt);
     g.body.position.y = damp(g.body.position.y, BY + br * 0.009, 8, dt);
@@ -1008,6 +1065,8 @@ function animateKing(dt, worldSpeed) {
       g.elbowR.rotation.x = damp(g.elbowR.rotation.x, 0.3, 8, dt);
     } else {
       const amp = state === 'playing' ? 0.95 : 0.6;
+      g.body.rotation.y = damp(g.body.rotation.y, Math.sin(ph) * 0.05, 8, dt); // shoulders counter-turn against the hips
+      if (g.eyeL && g.eyeR) { g.eyeL.scale.y = g.eyeL.userData.baseScaleY; g.eyeR.scale.y = g.eyeR.userData.baseScaleY; }
       g.legL.rotation.x = s * amp;
       g.legR.rotation.x = -s * amp;
       g.kneeL.rotation.x = -0.28 - 0.9 * Math.max(0, Math.sin(ph + 0.7));
@@ -1025,6 +1084,8 @@ function animateKing(dt, worldSpeed) {
   // lane-change lean (playing only — idle sets its own gentle sway above)
   if (state === 'playing') {
     g.body.rotation.z = damp(g.body.rotation.z, clamp((LANE_X[G.lane] - G.playerX) * 0.16, -0.3, 0.3), 10, dt);
+    const running = G.grounded && !jet && !sliding && G.landTimer <= 0;
+    if (!running || G.boardActive) g.body.rotation.y = damp(g.body.rotation.y, 0, 10, dt);
   }
   // shield bubble pulse / temple aura spin (unchanged power-up FX)
   if (shieldBubble.visible) {
@@ -1042,6 +1103,7 @@ function animateKing(dt, worldSpeed) {
 }
 
 // ------------------------------------------------------------------ update loop
+let windTimer = 0;
 function updatePlaying(dt) {
   // timers
   for (const k of EFFECT_KEYS) {
@@ -1060,6 +1122,8 @@ function updatePlaying(dt) {
   if (G.graceTimer > 0) G.graceTimer -= dt;
   if (G.slideTimer > 0) G.slideTimer -= dt;
   if (G.landTimer > 0) G.landTimer -= dt;
+  windTimer -= dt;
+  if (windTimer <= 0) { windTimer = 0.25; try { audio.setWind(clamp((effSpeed() - 7) / 20, 0, 1)); } catch (e) {} }
   if (G.boardActive) {
     G.boardTimer -= dt;
     if (G.boardTimer <= 0) {
@@ -1101,6 +1165,12 @@ function updatePlaying(dt) {
     }
   }
   king.group.position.set(G.playerX, G.playerY, 0);
+  if (king.contactShadow) {
+    const hgt = clamp(G.playerY, 0, 6);
+    king.contactShadow.material.opacity = 0.9 / (1 + hgt * 0.7);
+    const csz = 1 + hgt * 0.08;
+    king.contactShadow.scale.set(csz, csz * 1.7, 1);
+  }
 
   // spawning by distance
   if (G.distance >= G.nextObstacleAt) spawnRow();
@@ -1263,6 +1333,7 @@ function updateCamera(dt) {
     G.shake = Math.max(0, G.shake - dt * 1.6);
   }
   camera.lookAt(lx + sx, ly + sy, lz);
+  if (state === 'playing') camera.rotateZ(Math.sin(G.time * 0.8) * 0.006); // a camera held by someone, never quite still
 }
 
 // ------------------------------------------------------------------ main loop
@@ -1317,6 +1388,7 @@ function animate(now) {
   const worldSpeed = state === 'playing' ? effSpeed() : (state === 'dying' ? effSpeed() * 0.25 : 0.35);
   animateKing(dt, worldSpeed);
   updateParticles(dt);
+  updateDust(dt, worldSpeed);
   updateCamera(dt);
   renderer.render(scene, camera);
   needsRender = false;
@@ -1337,6 +1409,7 @@ async function boot() {
   setLoad(80, 'Placing Someshwarnath Mandir…');
   await raf();
   resetRun();
+  scene.traverse(o => { if (o.isMesh && o.material && o.material.envMapIntensity !== undefined) o.material.envMapIntensity = Math.min(o.material.envMapIntensity, 0.85); });
   setLoad(100, 'Ready!');
   refreshProfileUI();
   await raf();

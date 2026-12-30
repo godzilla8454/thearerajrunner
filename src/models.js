@@ -11,7 +11,7 @@ const MAT = {};
 function mat(color, opts = {}) {
   const rough = opts.roughness ?? 0.85, metal = opts.metalness ?? 0.0;
   const key = color + '|' + rough + '|' + metal + '|' + (opts.emissive || 0) + '|' + (opts.emissiveIntensity ?? 0.6) + '|' + (opts.flat ? 1 : 0);
-  if (!MAT[key]) MAT[key] = new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, ...(opts.emissive ? { emissive: opts.emissive, emissiveIntensity: opts.emissiveIntensity ?? 0.6 } : {}), ...(opts.flat ? { flatShading: true } : {}) });
+  if (!MAT[key]) MAT[key] = new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, envMapIntensity: 0.55, ...(opts.emissive ? { emissive: opts.emissive, emissiveIntensity: opts.emissiveIntensity ?? 0.6 } : {}), ...(opts.flat ? { flatShading: true } : {}) });
   return MAT[key];
 }
 const GEO = new Map();
@@ -91,11 +91,103 @@ export function stripeTexture() {
   const c = document.createElement('canvas'); c.width = 256; c.height = 64;
   const g = c.getContext('2d');
   g.fillStyle = '#f5f0e6'; g.fillRect(0, 0, 256, 64);
-  g.fillStyle = '#ff7a1a';
+  g.fillStyle = '#d96a26';
   for (let x = -64; x < 300; x += 64) { g.beginPath(); g.moveTo(x, 64); g.lineTo(x + 32, 0); g.lineTo(x + 64, 0); g.lineTo(x + 32, 64); g.fill(); }
   _stripeTex = new THREE.CanvasTexture(c); _stripeTex.wrapS = THREE.RepeatWrapping; _stripeTex.colorSpace = THREE.SRGBColorSpace;
   return _stripeTex;
 }
+
+// ---- procedural surfaces: canvas "scans" drawn in code (no downloads, works
+// offline on Cloudflare). Multi-octave blotches + per-pixel grain; used as
+// colour + bump at real-world scale (road tile ≈3 m, plaster ≈2 m).
+function _rng(seed) { let a = seed >>> 0 || 1; return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+export function noiseTexture({ size = 256, base = '#8a8a86', blotches = null, grain = 0.16, seed = 7, cracks = 0, wheelTracks = false, streaks = false } = {}) {
+  try {
+    const rand = _rng(seed);
+    const c = document.createElement('canvas'); c.width = c.height = size;
+    const g = c.getContext('2d'); if (!g) return null;
+    g.fillStyle = base; g.fillRect(0, 0, size, size);
+    const cols = blotches || ['rgba(0,0,0,0.10)', 'rgba(255,255,255,0.08)'];
+    for (let i = 0; i < 46; i++) {
+      const x = rand() * size, y = rand() * size, r = 18 + rand() * size * 0.32;
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, cols[Math.floor(rand() * cols.length)]); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+    }
+    if (wheelTracks) { // darker, smoother wheel lanes + dusty edges creeping in
+      [0.25, 0.5, 0.75].forEach(u => {
+        const gr = g.createLinearGradient(size * u - 26, 0, size * u + 26, 0);
+        gr.addColorStop(0, 'rgba(28,28,26,0)'); gr.addColorStop(0.5, 'rgba(28,28,26,0.20)'); gr.addColorStop(1, 'rgba(28,28,26,0)');
+        g.fillStyle = gr; g.fillRect(size * u - 26, 0, 52, size);
+      });
+      [[0, 54], [size - 54, size]].forEach(([a, b]) => {
+        const gr = g.createLinearGradient(a, 0, b, 0);
+        gr.addColorStop(0, 'rgba(150,130,95,0.35)'); gr.addColorStop(1, 'rgba(150,130,95,0)');
+        g.fillStyle = gr; g.fillRect(a, 0, b - a, size);
+      });
+    }
+    if (streaks) { // vertical weather streaks (bark / stained plaster)
+      for (let i = 0; i < 60; i++) {
+        g.fillStyle = 'rgba(40,32,22,' + (0.05 + rand() * 0.12).toFixed(3) + ')';
+        g.fillRect(rand() * size, rand() * size * 0.4, 1 + rand() * 3, size * (0.3 + rand() * 0.7));
+      }
+    }
+    try { // fine per-pixel grain (the "scan" tooth)
+      const img = g.getImageData(0, 0, size, size), d = img.data, amt = Math.round(grain * 255);
+      for (let i = 0; i < d.length; i += 4) { const n = (rand() - 0.5) * amt; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
+      g.putImageData(img, 0, 0);
+    } catch (e) {}
+    if (cracks) {
+      g.strokeStyle = 'rgba(35,33,30,0.5)';
+      for (let i = 0; i < cracks; i++) {
+        g.lineWidth = 0.8 + rand(); g.beginPath();
+        let x = rand() * size, y = rand() * size; g.moveTo(x, y);
+        for (let k = 0; k < 6; k++) { x += (rand() - 0.5) * 38; y += (rand() - 0.5) * 38; g.lineTo(x, y); }
+        g.stroke();
+      }
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+    return t;
+  } catch (e) { return null; }
+}
+export function fabricBumpTexture() {
+  try {
+    const rand = _rng(99), size = 128;
+    const c = document.createElement('canvas'); c.width = c.height = size;
+    const g = c.getContext('2d'); if (!g) return null;
+    g.fillStyle = '#808080'; g.fillRect(0, 0, size, size);
+    for (let i = 0; i < size; i += 2) {
+      g.fillStyle = (i / 2) % 2 ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.10)';
+      g.fillRect(i, 0, 1, size); g.fillRect(0, i, size, 1);
+    }
+    for (let i = 0; i < 900; i++) { g.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)'; g.fillRect(rand() * size, rand() * size, 1.5, 1.5); }
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3); t.anisotropy = 4;
+    return t;
+  } catch (e) { return null; }
+}
+let _shadowTex = null;
+export function radialShadowTexture() {
+  if (_shadowTex) return _shadowTex;
+  try {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const g = c.getContext('2d');
+    const gr = g.createRadialGradient(64, 64, 2, 64, 64, 64);
+    gr.addColorStop(0, 'rgba(0,0,0,0.62)'); gr.addColorStop(0.55, 'rgba(0,0,0,0.32)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+    _shadowTex = new THREE.CanvasTexture(c);
+  } catch (e) { _shadowTex = null; }
+  return _shadowTex;
+}
+// car paint (clearcoat lacquer) + dark reflective glass, cached by colour
+const _paintMats = new Map();
+function paintMat(color) {
+  let m = _paintMats.get(color);
+  if (!m) { m = new THREE.MeshPhysicalMaterial({ color, metalness: 0.45, roughness: 0.38, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 0.85 }); _paintMats.set(color, m); }
+  return m;
+}
+const _glassMat = new THREE.MeshPhysicalMaterial({ color: 0x11161f, metalness: 0.1, roughness: 0.07, envMapIntensity: 1.3 });
 
 // ---------------------------------------------------------------- KING
 // Original stylised action hero "KING": realistic adult proportions (~1.84 m),
@@ -107,7 +199,7 @@ export function stripeTexture() {
 export const KING_BODY_Y = 0.96;
 export function buildKing() {
   const SKIN = 0xb97a52, HAIR = 0x17130f, BEARD = 0x2a2019;
-  const JACKET = 0x1d3f73, JACKET_D = 0x14294d, SHIRT = 0xf2ead9, GOLD = 0xffb52e;
+  const JACKET = 0x232c3d, JACKET_D = 0x171d29, SHIRT = 0xf2ead9, GOLD = 0xffb52e;
   const PANTS = 0x252b33, PANTS_D = 0x171c22, WHITE = 0xf5f2ea, ORANGE = 0xff6a1a;
   const root = new THREE.Group();
   const body = new THREE.Group();
@@ -146,10 +238,13 @@ export function buildKing() {
   sph(head, 0.112, SKIN, 0, 0.085, 0, { scale: [0.92, 1.08, 0.98] });          // skull
   sph(head, 0.095, SKIN, 0, 0.0, -0.018, { scale: [0.9, 0.82, 0.9] });          // jaw/chin
   sph(head, 0.10, BEARD, 0, 0.005, -0.022, { scale: [0.88, 0.66, 0.76], cast: false }); // trimmed beard
+  let eyeL = null, eyeR = null;
   [-1, 1].forEach(side => {
     sph(head, 0.028, SKIN, side * 0.104, 0.082, 0.005, { scale: [0.55, 1, 0.8] }); // ears
-    // eyes (white + iris), angled brows
-    sph(head, 0.019, 0xffffff, side * 0.042, 0.105, -0.100, { scale: [1.25, 0.72, 0.45], cast: false });
+    // eyes (white + iris), angled brows — captured so the idle can blink
+    const ew = sph(head, 0.019, 0xffffff, side * 0.042, 0.105, -0.100, { scale: [1.25, 0.72, 0.45], cast: false });
+    ew.userData.baseScaleY = ew.scale.y;
+    if (side < 0) eyeL = ew; else eyeR = ew;
     sph(head, 0.010, 0x1a120c, side * 0.042, 0.105, -0.112, { cast: false });
     const brow = box(head, 0.054, 0.012, 0.012, HAIR, side * 0.044, 0.137, -0.102, { cast: false });
     brow.rotation.z = -side * 0.16; brow.rotation.x = -0.18;
@@ -215,9 +310,41 @@ export function buildKing() {
   }
   const lL = leg(-1), lR = leg(1);
 
+  // realistic cloth/skin/hair response: woven bump on garments, matte skin/hair
+  {
+    const fabric = fabricBumpTexture();
+    const cloth = (color, rough, bumpScale) => new THREE.MeshStandardMaterial({ color, roughness: rough, bumpMap: fabric, bumpScale, envMapIntensity: 0.45 });
+    const byHex = new Map();
+    const pick = hex => {
+      if (!byHex.has(hex)) {
+        let m = null;
+        if (hex === JACKET) m = cloth(JACKET, 0.92, 0.5);
+        else if (hex === JACKET_D) m = cloth(JACKET_D, 0.95, 0.5);
+        else if (hex === PANTS) m = cloth(PANTS, 0.95, 0.8);
+        else if (hex === PANTS_D) m = cloth(PANTS_D, 0.95, 0.8);
+        else if (hex === SKIN) m = new THREE.MeshStandardMaterial({ color: SKIN, roughness: 0.55, envMapIntensity: 0.5 });
+        else if (hex === HAIR || hex === BEARD) m = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.88, envMapIntensity: 0.4 });
+        else if (hex === GOLD) m = new THREE.MeshStandardMaterial({ color: GOLD, metalness: 0.8, roughness: 0.35, envMapIntensity: 0.9 });
+        else if (hex === WHITE) m = new THREE.MeshStandardMaterial({ color: WHITE, roughness: 0.55, envMapIntensity: 0.6 });
+        else if (hex === ORANGE) m = new THREE.MeshStandardMaterial({ color: ORANGE, roughness: 0.5, envMapIntensity: 0.6 });
+        byHex.set(hex, m);
+      }
+      return byHex.get(hex);
+    };
+    root.traverse(o => { if (o.isMesh && o.material && o.material.color) { const m = pick(o.material.color.getHex()); if (m) o.material = m; } });
+  }
+  // soft contact shade grounding KING on the road (fades/shrinks as he jumps)
+  const contactShadow = new THREE.Mesh(new THREE.CircleGeometry(0.34, 20),
+    new THREE.MeshBasicMaterial({ map: radialShadowTexture(), transparent: true, depthWrite: false }));
+  contactShadow.rotation.x = -Math.PI / 2;
+  contactShadow.position.y = 0.015;
+  contactShadow.scale.set(1, 1.7, 1);
+  contactShadow.renderOrder = 2;
+  root.add(contactShadow);
+
   root.traverse(o => { if (o.isMesh) o.receiveShadow = false; });
   return {
-    group: root, body, head,
+    group: root, body, head, contactShadow, eyeL, eyeR,
     armL: aL.sh, armR: aR.sh, elbowL: aL.elbow, elbowR: aR.elbow,
     legL: lL.hip, legR: lR.hip, kneeL: lL.knee, kneeR: lR.knee,
   };
@@ -380,7 +507,13 @@ export function buildVehicle(type, color = 0xffffff) {
     Object.assign(dims, { w: 2.05, d: 4.8, h: 2.0 });
   }
   g.userData.dims = dims;
-  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
+  g.traverse(o => {
+    if (!o.isMesh) return;
+    o.castShadow = true; o.receiveShadow = false;
+    const hex = o.material && o.material.color ? o.material.color.getHex() : 0;
+    if (hex === color) o.material = paintMat(color); // lacquered body panels
+    else if (hex === 0x22384a || hex === 0x1b2c3d || hex === 0x1e2e40) o.material = _glassMat; // dark reflective glass
+  });
   freezeStatic(g); // wheels/body are rigid — only the vehicle group moves (or spins when smashed)
   return g;
 }
@@ -420,8 +553,8 @@ export function buildCoin() {
   const g = new THREE.Group();
   if (!_coinGeo) {
     _coinGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.09, 20);
-    _coinMat = new THREE.MeshStandardMaterial({ color: 0xffd23e, metalness: 0.7, roughness: 0.22, emissive: 0xa86f00, emissiveIntensity: 0.55 });
-    const coinTex = makeTextTexture(['₹'], { w: 128, h: 128, bg: '#ffd23e', fg: '#8a5f00', fontPx: 84 });
+    _coinMat = new THREE.MeshStandardMaterial({ color: 0xe8bc3a, metalness: 0.75, roughness: 0.3, emissive: 0x8a5f00, emissiveIntensity: 0.3, envMapIntensity: 0.9 });
+    const coinTex = makeTextTexture(['₹'], { w: 128, h: 128, bg: '#e8bc3a', fg: '#8a5f00', fontPx: 84 });
     _coinFaceGeo = new THREE.CircleGeometry(0.30, 20);
     _coinFaceMat = new THREE.MeshStandardMaterial({ map: coinTex, roughness: 0.4, metalness: 0.4 });
   }
@@ -500,10 +633,10 @@ export function buildPowerup(type) {
 // road and temple, exactly as photographed. Origin = road centre at temple z.
 export function buildSomeshwarnathTemple() {
   const g = new THREE.Group();
-  const PINK = 0xffabc2, PINK_D = 0xf28bb0, GOLD = 0xf7bc2e, WHITE = 0xfff6e8; // brighter temple pink/gold
+  const PINK = 0xe3a1b2, PINK_D = 0xd68ca2, GOLD = 0xd9a52e, WHITE = 0xf3ead9; // weathered temple pink/gold
 
   // --- pond (sarovar) with ghat steps, between road and temple
-  const pond = new THREE.Mesh(new THREE.PlaneGeometry(24, 17), new THREE.MeshStandardMaterial({ color: 0x4fb3a9, roughness: 0.12, metalness: 0.4, emissive: 0x0d4d44, emissiveIntensity: 0.3 }));
+  const pond = new THREE.Mesh(new THREE.PlaneGeometry(24, 17), new THREE.MeshStandardMaterial({ color: 0x517f78, roughness: 0.07, metalness: 0.55, emissive: 0x0d4d44, emissiveIntensity: 0.15, envMapIntensity: 1.25 }));
   pond.rotation.x = -Math.PI / 2; pond.position.set(17.5, 0.06, 0); pond.receiveShadow = true; g.add(pond);
   for (let i = 0; i < 3; i++) box(g, 1.1, 0.22, 17.5, 0xd8cfbc, 6.2 + i * 1.05, 0.12 + i * 0.18, 0); // steps down to water
   box(g, 24.6, 0.18, 17.6, 0xcfc4ab, 17.5, -0.05, 0, { cast: false }); // pond rim base (top below waterline)
@@ -594,6 +727,23 @@ export function buildSomeshwarnathTemple() {
     sph(g, 1.4, 0x5d8a45, x + 1.2, 3.6, z + 0.6);
   });
 
+  // plaster-scan variation on the pink/white walls (dedicated clones)
+  {
+    const plasterTex = noiseTexture({ size: 256, base: '#f4eee6', seed: 31, grain: 0.10, blotches: ['rgba(120,100,70,0.10)', 'rgba(255,255,255,0.10)'] });
+    if (plasterTex) {
+      plasterTex.repeat.set(3, 3);
+      const pm = {};
+      g.traverse(o => {
+        if (o.isMesh && o.material && o.material.color) {
+          const hex = o.material.color.getHex();
+          if (hex === PINK || hex === PINK_D || hex === WHITE) {
+            if (!pm[hex]) pm[hex] = new THREE.MeshStandardMaterial({ color: hex, map: plasterTex, roughness: 0.92, envMapIntensity: 0.5 });
+            o.material = pm[hex];
+          }
+        }
+      });
+    }
+  }
   g.traverse(o => { if (o.isMesh) o.receiveShadow = true; });
   freezeStatic(g); // 122 static meshes — only the temple group itself travels
   return g;
@@ -613,12 +763,13 @@ export function buildSomeshwarnathSkyTemple() {
   const temple = new THREE.Group();
   root.add(temple);
 
-  const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: o.roughness ?? 0.75, metalness: o.metalness ?? 0.05, ...(o.emissive ? { emissive: o.emissive, emissiveIntensity: o.emissiveIntensity ?? 0.6 } : {}) });
-  const PINK = std(0xf6b8c6), PINK_D = std(0xe58aa8), CREAM = std(0xfff6e8, { roughness: 0.85 });
+  const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: o.roughness ?? 0.75, metalness: o.metalness ?? 0.05, ...(o.map ? { map: o.map } : {}), ...(o.emissive ? { emissive: o.emissive, emissiveIntensity: o.emissiveIntensity ?? 0.6 } : {}) });
+  const plasterSky = noiseTexture({ size: 256, base: '#f4eee6', seed: 47, grain: 0.09, blotches: ['rgba(120,100,70,0.08)', 'rgba(255,255,255,0.10)'] }); if (plasterSky) plasterSky.repeat.set(2, 2);
+  const PINK = std(0xe3a1b2, { map: plasterSky }), PINK_D = std(0xd68ca2, { map: plasterSky }), CREAM = std(0xf3ead9, { roughness: 0.85, map: plasterSky });
   const GOLD = std(0xf6bd3a, { metalness: 0.75, roughness: 0.25, emissive: 0x7a4d00, emissiveIntensity: 0.35 });
   const DARK = std(0x2b2118, { roughness: 0.6 });
   const GLOW = std(0x8a5f00, { emissive: 0xffb52e, emissiveIntensity: 1.3, roughness: 0.4 });
-  const POND = std(0x62b6a5, { metalness: 0.5, roughness: 0.12, emissive: 0x0d4d44, emissiveIntensity: 0.3 });
+  const POND = std(0x5f9a8f, { metalness: 0.5, roughness: 0.12, emissive: 0x0d4d44, emissiveIntensity: 0.3 });
   const RED = std(0xc62828), SAFFRON = std(0xff7a1a), GREEN = std(0x55803d, { roughness: 0.95 });
   const sb = (parent, w, h, d, m, x, y, z, o = {}) => box(parent, w, h, d, 0xffffff, x, y, z, { ...o, material: m });
   const sc = (parent, r1, r2, h, m, x, y, z, o = {}) => cyl(parent, r1, r2, h, 0xffffff, x, y, z, { ...o, material: m });
