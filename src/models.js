@@ -105,10 +105,10 @@ export function buildGodzilla() {
   const root = new THREE.Group();
   const body = new THREE.Group(); root.add(body);
 
-  // torso (slightly tapered cylinder, squashed front-back)
-  const torso = cyl(body, 0.40, 0.50, 0.95, HIDE, 0, 1.48, 0, { seg: 18 });
+  // torso (slightly tapered cylinder, squashed front-back) — broad, powerful build
+  const torso = cyl(body, 0.43, 0.53, 0.95, HIDE, 0, 1.48, 0, { seg: 18 });
   torso.scale.z = 0.82;
-  const hips = sph(body, 0.48, HIDE, 0, 1.06, 0.02, { scale: [1, 0.8, 0.85] });
+  const hips = sph(body, 0.48, HIDE, 0, 1.06, 0.02, { scale: [1.08, 0.8, 0.85] });
   // belly plates (front = -Z, direction of travel)
   for (let i = 0; i < 4; i++) {
     const p = box(body, 0.52 - i * 0.03, 0.16, 0.10, BELLY, 0, 1.82 - i * 0.22, -0.34 + i * 0.02);
@@ -130,6 +130,8 @@ export function buildGodzilla() {
     const t = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.11, 6), mat(0xffffff));
     t.position.set(i * 0.09, -0.22, -0.78); t.rotation.x = Math.PI; head.add(t);
   }
+  // mouth line under the snout (reads clearly from the front/menu camera)
+  box(head, 0.42, 0.05, 0.06, 0x1c2b26, 0, -0.175, -0.82, { cast: false });
   // nostrils
   sph(head, 0.045, 0x182420, -0.11, 0.08, -0.88, { cast: false });
   sph(head, 0.045, 0x182420, 0.11, 0.08, -0.88, { cast: false });
@@ -149,12 +151,21 @@ export function buildGodzilla() {
   const dorsals = [];
   const platePos = [
     [0, 1.98, 0.30, 0.16], [0, 1.80, 0.40, 0.20], [0, 1.60, 0.46, 0.23],
-    [0, 1.40, 0.50, 0.24], [0, 1.20, 0.52, 0.22], [0, 1.02, 0.54, 0.19],
+    [0, 1.40, 0.50, 0.24], [0, 1.20, 0.52, 0.22], [0, 1.08, 0.48, 0.19],
   ];
   platePos.forEach(([x, y, z, s]) => {
-    const p = new THREE.Mesh(new THREE.ConeGeometry(s, s * 1.7, 4), mat(PLATE, { emissive: 0x2f8a74, emissiveIntensity: 0.5, flat: true }));
+    // Lower plates (near hips) stay a touch smaller/tucked so they clear the
+    // ground when Godzilla leans back into a slide (measured bounding box).
+    const big = y > 1.15;
+    const p = new THREE.Mesh(new THREE.ConeGeometry(s * (big ? 1.35 : 1.1), s * (big ? 2.15 : 1.9), 4), mat(PLATE, { emissive: 0x2f8a74, emissiveIntensity: 0.5, flat: true }));
     p.position.set(x, y, z); p.scale.z = 0.38; p.rotation.x = 0.35; p.rotation.y = Math.PI / 4;
     p.castShadow = true; body.add(p); dorsals.push(p);
+  });
+  // shoulder spikes continuing the dorsal row
+  [-1, 1].forEach(side => {
+    const sp = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.34, 4), mat(PLATE, { emissive: 0x2f8a74, emissiveIntensity: 0.45, flat: true }));
+    sp.position.set(side * 0.44, 1.96, 0.16); sp.scale.z = 0.4; sp.rotation.x = 0.45; sp.rotation.y = Math.PI / 4;
+    sp.castShadow = true; body.add(sp);
   });
 
   // arms (shoulder pivots)
@@ -175,7 +186,7 @@ export function buildGodzilla() {
   // legs (hip pivots)
   function leg(side) {
     const hip = new THREE.Group(); hip.position.set(side * 0.24, 1.02, 0); body.add(hip);
-    cyl(hip, 0.19, 0.14, 0.52, HIDE, side * 0.03, -0.26, 0, { seg: 14 });
+    cyl(hip, 0.215, 0.155, 0.52, HIDE, side * 0.03, -0.26, 0, { seg: 14 });
     sph(hip, 0.15, HIDE_D, side * 0.04, -0.54, -0.02);
     // foot
     box(hip, 0.30, 0.15, 0.52, HIDE_D, side * 0.04, -0.94, -0.14);
@@ -195,8 +206,8 @@ export function buildGodzilla() {
     const piv = new THREE.Group(); piv.position.copy(basePos); parent.add(piv);
     const seg = sph(piv, r, i % 2 ? HIDE_D : HIDE, 0, -0.03, 0.18, { scale: [0.9, 0.85, 1.5] });
     // mini dorsal plate on tail
-    if (i < 4) {
-      const p = new THREE.Mesh(new THREE.ConeGeometry(r * 0.55, r * 0.9, 4), mat(PLATE, { emissive: 0x2f8a74, emissiveIntensity: 0.4, flat: true }));
+    if (i < 5) {
+      const p = new THREE.Mesh(new THREE.ConeGeometry(r * 0.62, r * 1.05, 4), mat(PLATE, { emissive: 0x2f8a74, emissiveIntensity: 0.4, flat: true }));
       p.position.set(0, r * 0.85, 0.16); p.scale.z = 0.4; p.rotation.x = 0.4; piv.add(p);
     }
     tailSegs.push(piv);
@@ -389,11 +400,11 @@ export function buildLowBarrier() {
 }
 export function buildOverheadBarrier() {
   const g = new THREE.Group();
-  [-1.02, 1.02].forEach(x => cyl(g, 0.07, 0.07, 2.5, 0x6b4a2f, x, 1.25, 0, { seg: 8 }));
-  const banner = new THREE.Mesh(cachedGeo('b2.2,0.85,0.1', () => new THREE.BoxGeometry(2.2, 0.85, 0.10)), stripeMat());
-  banner.position.y = 1.85; banner.castShadow = true; g.add(banner);
-  signPlane(g, 1.9, 0.55, ['⚠ झुको • DUCK ⚠'], { w: 512, h: 144, bg: '#ffb52e', fg: '#5a2c00', fontPx: 54 }, 0, 1.85, 0.06);
-  g.userData.dims = { w: 2.2, d: 0.5, h: 2.3, clearance: 1.35 };
+  [-1.02, 1.02].forEach(x => cyl(g, 0.07, 0.07, 3.0, 0x6b4a2f, x, 1.5, 0, { seg: 8 }));
+  const banner = new THREE.Mesh(cachedGeo('b2.2,0.8,0.1', () => new THREE.BoxGeometry(2.2, 0.8, 0.10)), stripeMat());
+  banner.position.y = 2.26; banner.castShadow = true; g.add(banner); // bottom edge at 1.86 m — fitted to Godzilla's slide pose (measured head-top ≈1.78 m)
+  signPlane(g, 1.9, 0.55, ['⚠ झुको • DUCK ⚠'], { w: 512, h: 144, bg: '#ffb52e', fg: '#5a2c00', fontPx: 54 }, 0, 2.26, 0.06);
+  g.userData.dims = { w: 2.2, d: 0.5, h: 2.7, clearance: 1.86 };
   freezeStatic(g);
   return g;
 }
