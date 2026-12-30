@@ -169,7 +169,7 @@ let state = 'loading'; // loading | menu | playing | paused | dying | gameover
 const G = {
   time: 0, distance: 0, score: 0, coinsRun: 0,
   speed: START_SPEED, lane: 1, playerX: 0, playerY: 0, vy: 0, grounded: true,
-  slideTimer: 0, graceTimer: 0, dieTimer: 0,
+  slideTimer: 0, landTimer: 0, graceTimer: 0, dieTimer: 0,
   effects: { jetpack: 0, magnet: 0, shield: 0, sneakers: 0, multiplier: 0 },
   boardStock: 1, boardActive: false, boardTimer: 0,
   templeInvincible: 0, templeTriggeredThisRun: false,
@@ -184,6 +184,9 @@ const coins = [];     // {mesh,lane,y}
 const powerups = [];  // {mesh,type,lane,y,baseY,phase}
 
 const EFFECT_KEYS = ['jetpack', 'magnet', 'shield', 'sneakers', 'multiplier']; // avoid Object.keys() per frame
+// Godzilla collision half-width, matched to the measured model: torso/hips
+// ≈0.53 m, hands ≈0.67 m at full reach — 0.50 m is the core body box.
+const PLAYER_HALF_WIDTH = 0.5;
 const effSpeed = () => G.effects.jetpack > 0 ? Math.max(G.speed, 22) : G.speed;
 const isSliding = () => G.slideTimer > 0;
 const isInvincible = () => G.templeInvincible > 0 || G.graceTimer > 0;
@@ -351,7 +354,7 @@ function resetRun() {
   Object.assign(G, {
     distance: 0, score: 0, coinsRun: 0, speed: START_SPEED,
     lane: 1, playerX: 0, playerY: 0, vy: 0, grounded: true,
-    slideTimer: 0, graceTimer: 0, shake: 0,
+    slideTimer: 0, landTimer: 0, graceTimer: 0, shake: 0,
     boardStock: 1, boardActive: false, boardTimer: 0,
     templeInvincible: 0, templeTriggeredThisRun: false,
     nextObstacleAt: 48, nextCoinAt: 26, nextPowerAt: 170, nextSkyCoinAt: 0,
@@ -506,7 +509,7 @@ function checkObstacleCollision(o) {
     if (o.mesh.position.z > halfD + 0.6) o.counted = true;
     return;
   }
-  if (Math.abs(o.mesh.position.x - G.playerX) > o.dims.w / 2 + 0.42) return;
+  if (Math.abs(o.mesh.position.x - G.playerX) > o.dims.w / 2 + PLAYER_HALF_WIDTH) return;
   if (G.effects.jetpack > 0 && G.playerY > 3.4) return;
   if (o.kind === 'low') {
     if (G.playerY < 0.82) handleHit(o); // must jump (feet above the plank)
@@ -565,7 +568,7 @@ function doJump() {
   if (G.effects.jetpack > 0) return;
   if (G.grounded) {
     G.vy = G.effects.sneakers > 0 ? 15.0 : 11.8;
-    G.grounded = false; G.slideTimer = 0;
+    G.grounded = false; G.slideTimer = 0; G.landTimer = 0;
     burst(G.playerX, 0.15, 0.3, 0xd9c9a3, 5, 1.6);
   }
 }
@@ -768,6 +771,7 @@ function animateGodzilla(dt, worldSpeed) {
     g.legL.rotation.x = damp(g.legL.rotation.x, 0.25, 7, dt);
     g.legR.rotation.x = damp(g.legR.rotation.x, -0.15, 7, dt);
     g.head.rotation.x = damp(g.head.rotation.x, 0.5, 7, dt);
+    g.tailSegs.forEach(seg => { seg.rotation.x = damp(seg.rotation.x, 0, 7, dt); });
     return;
   }
 
@@ -781,13 +785,18 @@ function animateGodzilla(dt, worldSpeed) {
     g.head.rotation.x = damp(g.head.rotation.x, -0.15, 8, dt);
     jetpack.flames.forEach((f, i) => { f.scale.y = 0.8 + Math.random() * 0.7; f.scale.x = f.scale.z = 0.85 + Math.random() * 0.3; });
   } else if (sliding) {
+    // Fitted slide pose (measured bounding box): body leaned back, sunk low,
+    // legs extended low-forward, head ducked — head-top ≈1.78 m clears the
+    // banner (bottom 1.86 m); tail bend below keeps the tail skimming the
+    // road instead of sweeping through it, and the tucked lower dorsal
+    // plates clear the ground while leaned back.
     g.body.rotation.x = damp(g.body.rotation.x, 0.82, 14, dt);
-    g.body.position.y = damp(g.body.position.y, -0.42, 14, dt);
-    g.legL.rotation.x = damp(g.legL.rotation.x, 1.35, 14, dt);
-    g.legR.rotation.x = damp(g.legR.rotation.x, 1.15, 14, dt);
+    g.body.position.y = damp(g.body.position.y, -0.18, 14, dt);
+    g.legL.rotation.x = damp(g.legL.rotation.x, 0.35, 14, dt);
+    g.legR.rotation.x = damp(g.legR.rotation.x, 0.22, 14, dt);
     g.armL.rotation.x = damp(g.armL.rotation.x, -0.55, 12, dt);
     g.armR.rotation.x = damp(g.armR.rotation.x, -0.35, 12, dt);
-    g.head.rotation.x = damp(g.head.rotation.x, -0.55, 12, dt);
+    g.head.rotation.x = damp(g.head.rotation.x, -0.75, 12, dt);
     if (Math.random() < 0.3) burst(G.playerX + rand(-0.3, 0.3), 0.1, 0.7, 0xd9c9a3, 1, 1.2);
   } else if (airborne) {
     const rising = G.vy > 0;
@@ -798,12 +807,23 @@ function animateGodzilla(dt, worldSpeed) {
     g.armL.rotation.x = damp(g.armL.rotation.x, -2.2, 10, dt);
     g.armR.rotation.x = damp(g.armR.rotation.x, -1.7, 10, dt);
     g.head.rotation.x = damp(g.head.rotation.x, -0.1, 10, dt);
+  } else if (G.landTimer > 0 && state === 'playing') {
+    // Landing absorption for ~0.22 s after touchdown: torso pitches forward,
+    // feet plant staggered (measured lowest point ≈ ground), then blends to run.
+    const onBoard = G.boardActive;
+    g.body.rotation.x = damp(g.body.rotation.x, 0.5, 16, dt);
+    g.body.position.y = damp(g.body.position.y, 0.14, 16, dt);
+    g.legL.rotation.x = damp(g.legL.rotation.x, onBoard ? 0.2 : -0.15, 16, dt);
+    g.legR.rotation.x = damp(g.legR.rotation.x, onBoard ? -0.08 : -0.8, 16, dt);
+    g.armL.rotation.x = damp(g.armL.rotation.x, -0.45, 14, dt);
+    g.armR.rotation.x = damp(g.armR.rotation.x, 0.3, 14, dt);
+    g.head.rotation.x = damp(g.head.rotation.x, 0.35, 14, dt);
   } else {
     // running (also menu treadmill jog at low speed)
     const amp = state === 'playing' ? 0.85 : 0.5;
     const s = Math.sin(t * 2);
     g.body.rotation.x = damp(g.body.rotation.x, 0.14, 10, dt);
-    g.body.position.y = Math.abs(Math.sin(t * 2)) * 0.11;
+    g.body.position.y = damp(g.body.position.y, Math.abs(Math.sin(t * 2)) * 0.11, 20, dt); // smoothed: slide/land → run blends
     if (G.boardActive && state === 'playing') {
       g.legL.rotation.x = damp(g.legL.rotation.x, 0.12, 10, dt);
       g.legR.rotation.x = damp(g.legR.rotation.x, -0.12, 10, dt);
@@ -819,7 +839,14 @@ function animateGodzilla(dt, worldSpeed) {
   }
   // lane-change lean + tail sway + head life
   g.body.rotation.z = damp(g.body.rotation.z, clamp((LANE_X[G.lane] - G.playerX) * 0.16, -0.3, 0.3), 10, dt);
-  g.tailSegs.forEach((seg, i) => { seg.rotation.y = Math.sin(t * 1.6 - i * 0.65) * 0.16; });
+  // Tail bend (rotation.x) per pose: counteracts body lean so the tail skims
+  // the road while sliding/landing instead of clipping through it.
+  const tailBase = sliding ? -0.85 : (airborne || G.landTimer > 0) ? -0.35 : 0;
+  const tailRest = sliding ? -0.05 : (airborne || G.landTimer > 0) ? -0.06 : 0;
+  g.tailSegs.forEach((seg, i) => {
+    seg.rotation.y = Math.sin(t * 1.6 - i * 0.65) * 0.16;
+    seg.rotation.x = damp(seg.rotation.x, i === 0 ? tailBase : tailRest, 12, dt);
+  });
   g.jaw.rotation.x = (G.templeInvincible > 0 || jet) ? 0.18 : 0.04 + Math.max(0, Math.sin(t * 0.9)) * 0.05;
   // shield bubble pulse / temple aura spin
   if (shieldBubble.visible) {
@@ -854,6 +881,7 @@ function updatePlaying(dt) {
   }
   if (G.graceTimer > 0) G.graceTimer -= dt;
   if (G.slideTimer > 0) G.slideTimer -= dt;
+  if (G.landTimer > 0) G.landTimer -= dt;
   if (G.boardActive) {
     G.boardTimer -= dt;
     if (G.boardTimer <= 0) {
@@ -890,8 +918,8 @@ function updatePlaying(dt) {
     G.playerY += G.vy * dt;
     if (G.playerY <= 0) {
       G.playerY = 0; G.vy = 0; G.grounded = true;
+      G.landTimer = 0.22; // landing crouch (unless slam-sliding, which takes pose priority)
       burst(G.playerX, 0.12, 0.2, 0xd9c9a3, 4, 1.4);
-      if (G.slideTimer > 0) { /* slide continues on landing */ }
     }
   }
   godzilla.group.position.set(G.playerX, G.playerY, 0);
@@ -1022,9 +1050,13 @@ function updateCamera(dt) {
     tx = G.playerX * 0.5; ty = 4.2; tz = 7.4; lx = G.playerX; ly = 0.9; lz = -3;
   } else {
     const jet = G.effects.jetpack > 0;
+    // Aspect-aware framing: portrait phones pull the camera in so Godzilla
+    // fills a similar share of the screen as on desktop (vertical FOV is
+    // larger in portrait, which otherwise shrinks him).
+    const aspectPull = camera.aspect < 0.8 ? -1.05 : camera.aspect < 1.2 ? -0.45 : 0;
     tx = G.playerX * 0.55;
-    ty = jet ? 8.6 : 4.85 + G.playerY * 0.32;
-    tz = jet ? 9.4 : 7.3;
+    ty = jet ? 8.6 : 4.85 + aspectPull * 0.45 + G.playerY * 0.32;
+    tz = jet ? 9.4 : 7.3 + aspectPull;
     lx = G.playerX * 0.82; ly = (jet ? 6.4 : 1.55 + G.playerY * 0.65); lz = -9;
   }
   const k = state === 'menu' ? 2.2 : 5.2;

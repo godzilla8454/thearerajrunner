@@ -38,7 +38,7 @@ python3 -m http.server 8000
 
 ## ✨ What's in the game
 
-- **Godzilla** — original procedural 3D model: run/jump/slide/crash/jetpack animations, dorsal plates, swaying tail, lane-change lean.
+- **Godzilla** — original procedural 3D model (the only playable character; there is no human character): run/jump/landing-crouch/slide/crash/jetpack animations, enlarged dorsal plates, powerful torso/legs, swaying tail with per-pose bend, lane-change lean. Slide pose and collision half-width are fitted to the model's measured bounding box.
 - **Real Areraj**: start arch with the supplied coordinates, market shops with Hindi/English boards (चाय, मिठाई, किराना, HOTEL ARERAJ…), plaster houses, direction boards (Motihari 28 km, Bettiah…), trees and poles. See [`MAP_NOTES.md`](MAP_NOTES.md) for exactly what is verified vs. reconstructed.
 - **Someshwarnath Mandir event**: pink temple + golden domes + pond with ghats on the right, modelled from the owner's photos. On reaching it: **Har Har Mahadev audio plays, golden aura + banner, and exactly 10 seconds of invincibility** (smash through traffic), once per run.
 - **Traffic obstacles**: cars, buses, trucks, **Mahindra Bolero**, **Mahindra Scorpio** (stationary + oncoming), plus jump-over striped barriers and slide-under overhead banners. A free lane is always left open.
