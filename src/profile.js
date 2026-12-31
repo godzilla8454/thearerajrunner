@@ -33,6 +33,12 @@ const DEFAULTS = () => ({
     quality: 'auto',     // auto | high | medium | low
     perfPanel: false,   // developer FPS/draw-call monitor
   },
+  store: { // coin store ownership (permanent, saved with the guest profile)
+    ownedSkins: ['king'],
+    selectedSkin: 'king',
+    hoverboardOwned: false,
+    powerups: { jetpack: 0, magnet: 0, shield: 0, sneakers: 0, multiplier: 0 },
+  },
 });
 
 export class GuestProfile {
@@ -50,7 +56,16 @@ export class GuestProfile {
       const parsed = JSON.parse(raw);
       const d = DEFAULTS();
       // merge safely (forward-compatible)
-      const merged = { ...d, ...parsed, settings: { ...d.settings, ...(parsed.settings || {}) } };
+      const ps = parsed.store || {};
+      const merged = {
+        ...d, ...parsed,
+        settings: { ...d.settings, ...(parsed.settings || {}) },
+        store: {
+          ...d.store, ...ps,
+          ownedSkins: Array.isArray(ps.ownedSkins) && ps.ownedSkins.length ? ps.ownedSkins : d.store.ownedSkins,
+          powerups: { ...d.store.powerups, ...(ps.powerups || {}) },
+        },
+      };
       if (!merged.guestId) merged.guestId = makeGuestId();
       return merged;
     } catch (e) {
@@ -66,6 +81,7 @@ export class GuestProfile {
   get highScore() { return this.data.highScore; }
   get totalDistance() { return this.data.totalDistance; }
   get settings() { return this.data.settings; }
+  get store() { return this.data.store; }
 
   /** Bank a finished run. Returns {isNewBest}. */
   bankRun({ coinsEarned, score, distance }) {
@@ -78,6 +94,14 @@ export class GuestProfile {
     return { isNewBest };
   }
   addCoinsLive(n) { this.data.coins += n; this.save(); }
+  /** Spend lifetime coins in the Store. Returns true only if fully paid. */
+  spendCoins(n) {
+    n = Math.floor(n || 0);
+    if (n < 0 || this.data.coins < n) return false;
+    this.data.coins -= n;
+    this.save();
+    return true;
+  }
   setSetting(k, v) { this.data.settings[k] = v; this.save(); }
 
   /** Reset progress (keeps Guest ID + volume settings). */
@@ -86,6 +110,7 @@ export class GuestProfile {
     this.data.highScore = 0;
     this.data.totalDistance = 0;
     this.data.gamesPlayed = 0;
+    this.data.store = DEFAULTS().store;
     this.save();
   }
 }
