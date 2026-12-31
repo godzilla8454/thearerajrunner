@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { GuestProfile } from './profile.js';
 import { AudioManager } from './audioManager.js';
 import {
-  buildKing, applyKingSkin, KING_BODY_Y, buildHoverboard, buildJetpack, buildShieldBubble, buildTempleAura, buildSomeshwarnathSkyTemple,
+  buildKing, applyKingSkin, KING_BODY_Y, buildHoverboard, buildJetpack, buildShieldBubble, buildTempleAura, buildSomeshwarnathSkyTemple, buildSchoolLandmark, buildTempleLandmark,
   buildVehicle, buildLowBarrier, buildOverheadBarrier, buildCoin, buildPowerup,
   buildSomeshwarnathTemple,
 } from './models.js';
@@ -484,6 +484,7 @@ function finishBank() {
 
 function resetRun() {
   clearField();
+  resetLandmarks();
   Object.assign(G, {
     distance: 0, score: 0, coinsRun: 0, speed: START_SPEED,
     lane: 1, playerX: 0, playerY: 0, vy: 0, grounded: true,
@@ -551,6 +552,7 @@ function goHome() {
   if (state === 'playing' || state === 'paused' || state === 'dying') finishBank();
   state = 'menu';
   stopTempleEvent(false);
+  resetLandmarks();
   audio.stopMahadev();
   audio.stopBGM();
   Object.keys(chipEls).forEach(k => chipEls[k].root.remove()); for (const k in chipEls) delete chipEls[k];
@@ -825,6 +827,60 @@ window.addEventListener('keydown', e => {
   }
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'playing') pauseGame(); });
+
+// ------------------------------------------------------------------ roadside landmarks (school + shrine appearances)
+// Independent timers: school every 60-90s of play, shrine every 120-180s,
+// each re-rolled after firing. Timers tick only inside updatePlaying (fixed
+// steps), so pausing freezes them and resuming continues them. Each landmark
+// is built once, reused for every appearance, emerges from the fog ahead and
+// scrolls past; side buildings hide while it occupies a stretch (see
+// Environment.update) so nothing overlaps. Both defer while the Someshwarnath
+// Mandir complex owns the road.
+const _rollSchool = () => 60 + Math.random() * 30;
+const _rollTemple = () => 120 + Math.random() * 60;
+const landmarks = {
+  school: { group: buildSchoolLandmark(), active: false, timer: _rollSchool(), x: -14 },
+  temple: { group: buildTempleLandmark(), active: false, timer: _rollTemple(), x: 13 },
+};
+landmarks.school.group.visible = false;
+landmarks.temple.group.visible = false;
+scene.add(landmarks.school.group);
+scene.add(landmarks.temple.group);
+function resetLandmarks() {
+  for (const key of Object.keys(landmarks)) {
+    const L = landmarks[key];
+    L.active = false;
+    L.group.visible = false;
+    L.timer = key === 'school' ? _rollSchool() : _rollTemple();
+  }
+}
+function _spawnLandmark(key, L) {
+  L.active = true;
+  L.group.visible = true;
+  L.group.position.set(L.x, 0, -150); // emerges from the fog, then scrolls past KING
+  if (key === 'school') {
+    audio.playSchoolSting(); // owner-supplied audio/school.mp3, exactly once, never overlaps itself
+    toast('🏫 School ahead!', 2200);
+  } else {
+    toast('🛕 Temple ahead!', 2200);
+  }
+}
+function updateLandmarks(dt, speed) {
+  for (const key of Object.keys(landmarks)) {
+    const L = landmarks[key];
+    if (!L.active && state === 'playing') {
+      L.timer -= dt;
+      if (L.timer <= 0) {
+        if (G.templeActive) L.timer = 5; // Mandir complex owns this stretch — retry shortly
+        else { _spawnLandmark(key, L); L.timer = key === 'school' ? _rollSchool() : _rollTemple(); }
+      }
+    }
+    if (L.active) {
+      L.group.position.z += speed * dt;
+      if (L.group.position.z > 30) { L.active = false; L.group.visible = false; }
+    }
+  }
+}
 
 // ------------------------------------------------------------------ coin store
 // Earned coins only — no real money, no payments, no gambling. Purchases are
@@ -1645,7 +1701,8 @@ function updatePlaying(dt) {
     }
   }
 
-  environment.update(dt, sp, G.templeActive ? temple.position.z : null);
+  updateLandmarks(dt, sp);
+  environment.update(dt, sp, G.templeActive ? temple.position.z : null, landmarks.school.active ? landmarks.school.group.position.z : null, landmarks.temple.active ? landmarks.temple.group.position.z : null);
 
   // obstacles
   for (let i = obstacles.length - 1; i >= 0; i--) {
@@ -1809,7 +1866,8 @@ function animate(now) {
   } else if (state === 'dying') {
     G.dieTimer -= dt;
     const sp = effSpeed() * 0.25;
-    environment.update(dt, sp, G.templeActive ? temple.position.z : null);
+    updateLandmarks(dt, sp);
+  environment.update(dt, sp, G.templeActive ? temple.position.z : null, landmarks.school.active ? landmarks.school.group.position.z : null, landmarks.temple.active ? landmarks.temple.group.position.z : null);
     if (G.templeActive) temple.position.z += sp * dt;
     updateSkyTemple(dt); // divine vision dissolves as the run ends
   } else if (state === 'menu' || state === 'loading') {
@@ -1859,7 +1917,7 @@ async function boot() {
   if (typeof renderer.setAnimationLoop === 'function') { useSetAnimationLoop = true; renderer.setAnimationLoop(animate); }
   else requestAnimationFrame(animate);
   // debug/testing handle (no cheat features exposed in UI)
-  window.__ARERAJ__ = { get state() { return state; }, G, profile, audio, startRun, activateBoard, triggerTempleEvent, doJump, doSlide, moveLane, temple, obstacles, coins, powerups, perf, king, skyTemple, simStep: SIM_STEP, boardCooldownLeft, hoverboardCount, buyHoverboardItem, gpu: _gpu.str, gpuShort: _gpu.short, weakGPU: _gpu.weak, updateGovernor, applyPerfLevel };
+  window.__ARERAJ__ = { get state() { return state; }, G, profile, audio, startRun, activateBoard, triggerTempleEvent, doJump, doSlide, moveLane, temple, obstacles, coins, powerups, perf, king, skyTemple, simStep: SIM_STEP, landmarks, environment, boardCooldownLeft, hoverboardCount, buyHoverboardItem, gpu: _gpu.str, gpuShort: _gpu.short, weakGPU: _gpu.weak, updateGovernor, applyPerfLevel };
 }
 boot().catch(err => {
   console.error(err);

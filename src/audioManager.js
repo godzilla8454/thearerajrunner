@@ -32,7 +32,8 @@ export class AudioManager {
     this.backend = { bgm: 'pending', mahadev: 'pending' }; // local | youtube | synth
     this.local = { bgm: false, mahadev: false };
     this._yt = { bgm: null, mahadev: null, ready: false, apiLoaded: false };
-    this._localEl = { bgm: null, mahadev: null };
+    this._localEl = { bgm: null, mahadev: null, school: null };
+    this._schoolPlaying = false;
     this._ducked = false;
     this._bgmPlaying = false;
     this._mahadevPlaying = false;
@@ -67,11 +68,12 @@ export class AudioManager {
   async _lazyInit() {
     // Probe owner-supplied local files first (fast, times out to embed/synth).
     try {
-      const [b, m] = await Promise.all([probeFile('audio/bgm.mp3'), probeFile('audio/mahadev.mp3')]);
-      this.local.bgm = !!b; this.local.mahadev = !!m;
+      const [b, m, sc] = await Promise.all([probeFile('audio/bgm.mp3'), probeFile('audio/mahadev.mp3'), probeFile('audio/school.mp3')]);
+      this.local.bgm = !!b; this.local.mahadev = !!m; this.local.school = !!sc;
     } catch (e) {}
     if (this.local.bgm) { this._makeLocalEl('bgm', 'audio/bgm.mp3'); this.backend.bgm = 'local'; }
     if (this.local.mahadev) { this._makeLocalEl('mahadev', 'audio/mahadev.mp3'); this.backend.mahadev = 'local'; }
+    if (this.local.school) this._makeLocalEl('school', 'audio/school.mp3', false); // one-shot sting, never loops
     this._applyVolumes();
     this._emitStatus();
     if (this.local.bgm && this._bgmPlaying) { // synth was covering: hand over to the file (no doubles)
@@ -83,14 +85,33 @@ export class AudioManager {
     }
   }
 
-  _makeLocalEl(track, src) {
+  _makeLocalEl(track, src, loop = true) {
     const a = new Audio();
-    a.src = src; a.loop = true; a.preload = 'auto';
+    a.src = src; a.loop = loop; a.preload = 'auto';
     a.onerror = () => { // file vanished/undecodable → try YouTube, then synth
       this.backend[track] = (this._yt.ready ? 'youtube' : 'synth');
       this._emitStatus();
     };
     this._localEl[track] = a;
+  }
+
+  // ---- School appearance sting --------------------------------------------
+  // Plays the OWNER-SUPPLIED audio/school.mp3 exactly once at school spawn.
+  // There is deliberately NO substitute sound: if the file is missing this is
+  // a silent no-op (returns false) rather than faking the referenced clip.
+  playSchoolSting() {
+    const el = this._localEl.school;
+    if (!el || !this.local.school || this._schoolPlaying) return false;
+    try {
+      el.volume = this.bgmVolume / 100;
+      el.currentTime = 0;
+      const p = el.play();
+      if (p && p.catch) p.catch(() => {});
+      this._schoolPlaying = true;
+      const done = () => { this._schoolPlaying = false; el.removeEventListener('ended', done); };
+      el.addEventListener('ended', done);
+      return true;
+    } catch (e) { return false; }
   }
 
   // ---- YouTube embed -------------------------------------------------------

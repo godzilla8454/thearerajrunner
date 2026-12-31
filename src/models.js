@@ -668,6 +668,71 @@ export function buildPowerup(type) {
 // entrance arch, red festive ropes/flags, temple pond with ghat steps in front,
 // market stalls opposite. Placed on the RIGHT (+X) of the road; pond between
 // road and temple, exactly as photographed. Origin = road centre at temple z.
+// ---- periodic roadside landmarks (school / shrine appearances) -----------
+// Compact, recognisable set pieces built once and reused by the spawn system
+// in main.js. Fronts face the road (+X for the school on the left verge,
+// -X for the shrine on the right verge); main.js positions the group.
+export function buildSchoolLandmark() {
+  const g = new THREE.Group();
+  const CREAM = 0xe6d3a3, PLINTH = 0x9a8a72, TRIM = 0x2b5aa8, DARKWIN = 0x22344d;
+  box(g, 11, 0.08, 14, 0xb8a888, 1.2, 0.04, 0, { cast: false }); // sandy yard
+  box(g, 5.6, 0.5, 10.6, PLINTH, 0, 0.25, 0);                    // plinth
+  box(g, 5, 6.2, 10, CREAM, 0, 3.6, 0);                          // main block
+  box(g, 5.5, 0.35, 10.5, TRIM, 0, 6.85, 0);                     // blue roof slab
+  box(g, 5.5, 0.16, 10.5, 0xf2ead9, 0, 0.62, 0);                 // string course
+  [2.1, 4.5].forEach(y => [-4, -2, 0, 2, 4].forEach(z => box(g, 0.08, 1.15, 1.25, DARKWIN, 2.53, y, z, { cast: false })));
+  box(g, 0.1, 2.3, 1.5, 0x3a2a1c, 2.53, 1.65, 0, { cast: false }); // doorway
+  [-1.15, 1.15].forEach(z => cyl(g, 0.11, 0.13, 2.6, 0xf2ead9, 3.7, 1.8, z, { seg: 10 })); // porch pillars
+  box(g, 2.3, 0.22, 3.1, TRIM, 3.3, 3.2, 0);                     // porch slab
+  signPlane(g, 7.2, 1.15, ['राजकीय विद्यालय अरर्राज', 'GOVT. SCHOOL • ARERAJ'], { w: 768, h: 128, bg: '#1b3a6b', fg: '#ffffff', accent: '#ffb52e', fontPx: 52 }, 2.56, 5.85, 0, Math.PI / 2);
+  // boundary wall + gate pillars (front, gap in the middle)
+  [-3.9, 3.9].forEach(z => box(g, 0.25, 0.95, 4.6, PLINTH, 4.8, 0.48, z));
+  [-1.35, 1.35].forEach(z => box(g, 0.55, 1.45, 0.55, CREAM, 4.8, 0.72, z));
+  box(g, 0.3, 0.18, 3.2, TRIM, 4.8, 1.5, 0);                     // gate beam
+  // flag pole with tricolour in the yard
+  cyl(g, 0.045, 0.06, 7.2, 0x8a8f94, 3.9, 3.6, -4.3, { seg: 8 });
+  [[0xff9933, 6.75], [0xf5f2ea, 6.45], [0x2e9e4f, 6.15]].forEach(([c, y]) => box(g, 0.03, 0.28, 0.95, c, 3.9, y, -3.8, { cast: false }));
+  box(g, 0.035, 0.12, 0.3, 0x22344d, 3.9, 6.45, -3.8, { cast: false }); // chakra hint
+  // two yard trees
+  [-5.6, 5.6].forEach(z => {
+    cyl(g, 0.09, 0.14, 1.9, 0x6b4a2f, 4.1, 0.95, z, { seg: 8 });
+    sph(g, 0.95, 0x4b6b34, 4.1, 2.5, z, { scale: [1, 0.85, 1] });
+    sph(g, 0.62, 0x5a7d3d, 4.0, 3.15, z + 0.3, { scale: [1, 0.85, 1] });
+  });
+  freezeStatic(g);
+  return g;
+}
+export function buildTempleLandmark() {
+  const g = new THREE.Group();
+  const PINK = 0xcf8a94, PINK_D = 0xa85f6d, CREAM = 0xf0e2c8, GOLD = 0xd9a441;
+  box(g, 5.2, 0.3, 6.2, PINK_D, 0, 0.15, 0, { cast: false });   // courtyard slab
+  box(g, 4.2, 0.35, 5.2, PINK, 0, 0.45, 0);                     // plinth steps
+  box(g, 3.8, 0.3, 4.6, PINK_D, 0, 0.75, 0);
+  box(g, 3, 2.3, 3.6, PINK, 0, 2.05, 0);                       // sanctum block
+  box(g, 3.3, 0.22, 3.9, CREAM, 0, 3.3, 0);                    // cornice
+  box(g, 0.1, 1.75, 1.05, 0x2b1d16, -1.53, 1.8, 0, { cast: false }); // doorway (road face -X)
+  [-1.35, 1.35].forEach(z => cyl(g, 0.09, 0.11, 2.1, CREAM, -2.15, 1.95, z, { seg: 10 })); // porch pillars
+  box(g, 1.5, 0.18, 3.3, PINK_D, -2.05, 3.05, 0);              // porch roof
+  cyl(g, 0.03, 0.15, 0.24, GOLD, -2.05, 2.8, 0, { seg: 10, cast: false }); // hanging bell
+  // marigold garland over the door
+  for (let i = 0; i <= 6; i++) {
+    const z = -0.9 + i * 0.3;
+    const y = 2.62 + Math.sin((i / 6) * Math.PI) * 0.32;
+    sph(g, 0.075, i % 2 ? 0xffb52e : 0xff7a1a, -1.66, y, z, { cast: false });
+  }
+  // tapering shikhara + golden kalash + red dhvaja flag
+  box(g, 2.2, 0.95, 2.8, CREAM, 0, 3.85, 0);
+  box(g, 1.6, 0.85, 2.2, PINK, 0, 4.7, 0);
+  box(g, 1.05, 0.75, 1.6, CREAM, 0, 5.45, 0);
+  sph(g, 0.78, GOLD, 0, 5.95, 0, { scale: [1, 0.88, 1] });
+  cyl(g, 0.03, 0.17, 0.55, GOLD, 0, 6.75, 0, { seg: 10 });
+  cyl(g, 0.02, 0.02, 0.85, 0x8a8f94, 0, 7.3, 0, { seg: 6, cast: false });
+  box(g, 0.03, 0.34, 0.72, 0xd83a2e, 0, 7.55, 0.38, { cast: false }); // dhvaja
+  signPlane(g, 1.9, 0.52, ['श्री मंदिर'], { w: 384, h: 112, bg: '#8a1f2d', fg: '#ffe9b0', fontPx: 76 }, -1.56, 2.95, 0, -Math.PI / 2);
+  freezeStatic(g);
+  return g;
+}
+
 export function buildSomeshwarnathTemple() {
   const g = new THREE.Group();
   const PINK = 0xe3a1b2, PINK_D = 0xd68ca2, GOLD = 0xd9a52e, WHITE = 0xf3ead9; // weathered temple pink/gold
