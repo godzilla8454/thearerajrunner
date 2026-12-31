@@ -299,7 +299,7 @@ const G = {
   speed: START_SPEED, lane: 1, playerX: 0, playerY: 0, vy: 0, grounded: true,
   slideTimer: 0, landTimer: 0, graceTimer: 0, dieTimer: 0,
   effects: { jetpack: 0, magnet: 0, shield: 0, sneakers: 0, multiplier: 0 },
-  boardStock: 1, boardActive: false, boardTimer: 0,
+  boardStock: 1, boardActive: false, boardTimer: 0, boardCooldownUntil: (profile.data.store && profile.data.store.hoverboardCooldownUntil) || 0,
   templeInvincible: 0, templeTriggeredThisRun: false,
   nextObstacleAt: 45, nextCoinAt: 22, nextPowerAt: 150, nextSkyCoinAt: 0,
   nextTempleAt: TEMPLE_FIRST_AT, templeActive: false, templeTriggeredHere: false,
@@ -386,10 +386,12 @@ function syncChips(dt) {
     if (txt !== chip.lastText) { chip.time.textContent = txt; chip.lastText = txt; }
   }
   // board button
-  const _boardOwned = !!(profile.data.store && profile.data.store.hoverboardOwned);
-  $('board-count').textContent = _boardOwned ? '∞' : G.boardStock;
-  $('btn-board').classList.toggle('disabled', !_boardOwned && G.boardStock <= 0 && !G.boardActive);
-  $('board-bar-fill').style.width = G.boardActive ? (G.boardTimer / 20 * 100) + '%' : '0%';
+  const _cdLeft = boardCooldownLeft();
+  const _boardAvail = hoverboardCount() + G.boardStock;
+  $('board-count').textContent = G.boardActive ? '▶' : (_cdLeft > 0 ? Math.ceil(_cdLeft) + 's' : _boardAvail);
+  $('btn-board').classList.toggle('disabled', _cdLeft > 0 || _boardAvail <= 0);
+  $('board-bar-fill').style.width = G.boardActive ? (G.boardTimer / 20 * 100) + '%' : (_cdLeft > 0 ? ((1 - _cdLeft / BOARD_COOLDOWN_S) * 100) + '%' : '0%');
+  $('board-bar-fill').classList.toggle('cooldown', !G.boardActive && _cdLeft > 0);
 }
 
 // ------------------------------------------------------------------ spawning
@@ -486,7 +488,7 @@ function resetRun() {
     distance: 0, score: 0, coinsRun: 0, speed: START_SPEED,
     lane: 1, playerX: 0, playerY: 0, vy: 0, grounded: true,
     slideTimer: 0, landTimer: 0, graceTimer: 0, shake: 0,
-    boardStock: 1, boardActive: false, boardTimer: 0,
+    boardStock: 1, boardActive: false, boardTimer: 0, boardCooldownUntil: (profile.data.store && profile.data.store.hoverboardCooldownUntil) || 0,
     templeInvincible: 0, templeTriggeredThisRun: false,
     nextObstacleAt: 48, nextCoinAt: 26, nextPowerAt: 170, nextSkyCoinAt: 0,
     nextTempleAt: TEMPLE_FIRST_AT, templeActive: false, templeTriggeredHere: false,
@@ -667,7 +669,7 @@ function handleHit(o) {
     return;
   }
   if (G.boardActive) {
-    G.boardActive = false; G.boardTimer = 0; hoverboardMesh.visible = false;
+    endBoardUse();
     G.graceTimer = 1.4;
     smashObstacle(o);
     announce('🛹 HOVERBOARD SAVED YOU!', 1200);
@@ -725,12 +727,19 @@ function collectPowerup(p) {
   G.score += 25 * mult;
 }
 function activateBoard() {
-  const ownedBoard = !!(profile.data.store && profile.data.store.hoverboardOwned);
-  if (state !== 'playing' || G.boardActive || (!ownedBoard && G.boardStock <= 0)) {
-    if (state === 'playing' && !ownedBoard && G.boardStock <= 0 && !G.boardActive) toast('🛹 No hoverboard — grab a purple board, or buy one in the Store!', 1400);
+  if (state !== 'playing' || G.boardActive) return;
+  const cd = boardCooldownLeft();
+  if (cd > 0) { toast('🛹 Hoverboard recharging — ' + Math.ceil(cd) + 's', 1200); return; }
+  const st = profile.data.store;
+  if (hoverboardCount() > 0) { // purchased use: exactly one consumed per ride
+    st.hoverboardCount--;
+    profile.save();
+  } else if (G.boardStock > 0) { // earned purple-board pickup (existing mechanic)
+    G.boardStock--;
+  } else {
+    toast('🛹 No hoverboard — buy one in the Store for 🪙200!', 1400);
     return;
   }
-  if (!ownedBoard) G.boardStock--; // purchased hoverboard: free activation, never charged again
   G.boardActive = true; G.boardTimer = 20;
   hoverboardMesh.visible = true;
   announce('🛹 HOVERBOARD!', 900);
@@ -826,7 +835,7 @@ const STORE_SKINS = [
   { id: 'blue', name: 'Blue Godzilla Skin', price: 1000, icon: '💙', desc: 'Electric-blue outfit, cyan trim — a Godzilla-inspired power look on KING.' },
   { id: 'black', name: 'Black Godzilla Skin', price: 1000, icon: '🖤', desc: 'Stealth-black outfit, gold trim, crimson accent. Pure night-runner style.' },
 ];
-const STORE_HOVERBOARD = { name: 'Hoverboard', price: 200, icon: '🛹', desc: 'Your own hoverboard, forever. Activate free, anytime, with the BOARD button or double-tap.' };
+const STORE_HOVERBOARD = { name: 'Hoverboard', price: 200, icon: '🛹', desc: 'One purchase = one 20-second ride. After each ride the board recharges for 20s — buy another to ride again.' };
 const STORE_POWERUPS = [
   { type: 'jetpack', name: 'Jetpack', icon: '🚀', price: 500, desc: 'Fly above the traffic and grab sky coins.' },
   { type: 'magnet', name: 'Coin Magnet', icon: '🧲', price: 300, desc: 'Pulls nearby coins straight to KING.' },
@@ -871,15 +880,33 @@ function selectSkinItem(id) {
   _storeMsg('👑 ' + (sk ? sk.name : id) + ' equipped — look behind this panel!', true);
   renderStoreItems();
 }
-function buyHoverboardItem() {
+const BOARD_COOLDOWN_S = 20;
+function hoverboardCount() {
   const st = profile.data.store;
-  if (st.hoverboardOwned) { _storeMsg('🛹 You already own the Hoverboard — activation is free!', true); return; }
+  return Math.max(0, Math.floor((st && st.hoverboardCount) || 0));
+}
+function boardCooldownLeft() {
+  const until = G.boardCooldownUntil || 0;
+  return until > 0 ? Math.max(0, (until - Date.now()) / 1000) : 0;
+}
+function startBoardCooldown() {
+  const until = Date.now() + BOARD_COOLDOWN_S * 1000;
+  G.boardCooldownUntil = until;
+  const st = profile.data.store;
+  if (st) { st.hoverboardCooldownUntil = until; profile.save(); }
+}
+function endBoardUse() { // ride over (expired or smashed): hide board, start recharge
+  G.boardActive = false; G.boardTimer = 0; hoverboardMesh.visible = false;
+  startBoardCooldown();
+}
+function buyHoverboardItem() {
   if (profile.coins < STORE_HOVERBOARD.price) { _notEnough(STORE_HOVERBOARD.name, STORE_HOVERBOARD.price); return; }
   if (!profile.spendCoins(STORE_HOVERBOARD.price)) { _notEnough(STORE_HOVERBOARD.name, STORE_HOVERBOARD.price); return; }
-  st.hoverboardOwned = true;
+  const st = profile.data.store;
+  st.hoverboardCount = hoverboardCount() + 1; // exactly ONE use per purchase — never duplicated
   profile.save();
-  _storeMsg('✅ Hoverboard purchased! Press BOARD in-game anytime — free, forever.', true);
-  toast('🛹 Hoverboard unlocked!', 1500);
+  _storeMsg('✅ Hoverboard purchased — 1 use added (inventory ×' + st.hoverboardCount + '). Tap BOARD in-game!', true);
+  toast('🛹 Hoverboard +1 use!', 1500);
   refreshProfileUI();
   renderStoreItems();
 }
@@ -965,15 +992,14 @@ function renderStoreItems() {
         + '</div></div>';
     });
   } else if (storeCat === 'hoverboard') {
-    const owned = !!st.hoverboardOwned;
+    const n = hoverboardCount();
+    const cd = boardCooldownLeft();
     const afford = bal >= STORE_HOVERBOARD.price;
     html += '<div class="store-card sel" data-previewkey="hoverboard">'
       + '<div class="sc-icon">' + STORE_HOVERBOARD.icon + '</div><div class="sc-name">' + STORE_HOVERBOARD.name + '</div>'
       + '<div class="sc-desc">' + STORE_HOVERBOARD.desc + '</div>'
-      + '<div class="sc-status">' + (owned ? '✓ OWNED — free activation' : '🪙 ' + STORE_HOVERBOARD.price) + '</div>'
-      + '<div class="sc-btns">'
-      + (!owned ? '<button class="btn btn-saffron btn-small' + (afford ? '' : ' dim') + '" data-buy-board="1">Buy 🪙' + STORE_HOVERBOARD.price + '</button>' : '<button class="btn btn-ghost btn-small" disabled>Owned ✓</button>')
-      + '</div></div>';
+      + '<div class="sc-status">🎒 Uses: ×' + n + ' &nbsp;•&nbsp; 🪙 ' + STORE_HOVERBOARD.price + (cd > 0 ? ' &nbsp;•&nbsp; ⏳ recharging ' + Math.ceil(cd) + 's' : '') + '</div>'
+      + '<div class="sc-btns"><button class="btn btn-saffron btn-small' + (afford ? '' : ' dim') + '" data-buy-board="1">Buy 1 use 🪙' + STORE_HOVERBOARD.price + '</button></div></div>';
   } else {
     STORE_POWERUPS.forEach(pu => {
       const n = st.powerups[pu.type] || 0;
@@ -1524,10 +1550,14 @@ function updatePlaying(dt) {
   windTimer -= dt;
   if (windTimer <= 0) { windTimer = 0.25; try { audio.setWind(clamp((effSpeed() - 7) / 20, 0, 1)); } catch (e) {} }
   if (G.boardActive) {
+    if (G.boardCooldownUntil && Date.now() >= G.boardCooldownUntil) {
+      G.boardCooldownUntil = 0;
+      if (profile.data.store) { profile.data.store.hoverboardCooldownUntil = 0; profile.save(); }
+    }
     G.boardTimer -= dt;
     if (G.boardTimer <= 0) {
-      G.boardActive = false; hoverboardMesh.visible = false;
-      toast('🛹 Hoverboard expired', 1400);
+      endBoardUse();
+      toast('🛹 Hoverboard expired — recharging 20s', 1400);
     }
   }
   if (G.templeInvincible > 0) {
@@ -1829,7 +1859,7 @@ async function boot() {
   if (typeof renderer.setAnimationLoop === 'function') { useSetAnimationLoop = true; renderer.setAnimationLoop(animate); }
   else requestAnimationFrame(animate);
   // debug/testing handle (no cheat features exposed in UI)
-  window.__ARERAJ__ = { get state() { return state; }, G, profile, audio, startRun, activateBoard, triggerTempleEvent, doJump, doSlide, moveLane, temple, obstacles, coins, powerups, perf, king, skyTemple, simStep: SIM_STEP, gpu: _gpu.str, gpuShort: _gpu.short, weakGPU: _gpu.weak, updateGovernor, applyPerfLevel };
+  window.__ARERAJ__ = { get state() { return state; }, G, profile, audio, startRun, activateBoard, triggerTempleEvent, doJump, doSlide, moveLane, temple, obstacles, coins, powerups, perf, king, skyTemple, simStep: SIM_STEP, boardCooldownLeft, hoverboardCount, buyHoverboardItem, gpu: _gpu.str, gpuShort: _gpu.short, weakGPU: _gpu.weak, updateGovernor, applyPerfLevel };
 }
 boot().catch(err => {
   console.error(err);
