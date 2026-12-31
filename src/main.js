@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { GuestProfile } from './profile.js';
 import { AudioManager } from './audioManager.js';
 import {
-  buildKing, KING_BODY_Y, buildHoverboard, buildJetpack, buildShieldBubble, buildTempleAura, buildSomeshwarnathSkyTemple,
+  buildKing, applyKingSkin, KING_BODY_Y, buildHoverboard, buildJetpack, buildShieldBubble, buildTempleAura, buildSomeshwarnathSkyTemple,
   buildVehicle, buildLowBarrier, buildOverheadBarrier, buildCoin, buildPowerup,
   buildSomeshwarnathTemple,
 } from './models.js';
@@ -178,6 +178,7 @@ scene.add(sun); scene.add(sun.target);
 
 // ------------------------------------------------------------------ actors
 const king = buildKing();
+applyKingSkin(king, (profile.data.store && profile.data.store.selectedSkin) || 'king'); // saved Store skin
 scene.add(king.group);
 const hoverboardMesh = buildHoverboard(); hoverboardMesh.visible = false; king.group.add(hoverboardMesh);
 const jetpack = buildJetpack(); jetpack.group.visible = false; king.body.add(jetpack.group);
@@ -343,6 +344,7 @@ function refreshProfileUI() {
   $('settings-coins').textContent = fmt(profile.coins);
   $('settings-distance').textContent = fmt(profile.totalDistance) + ' m';
   $('go-guest-id').textContent = profile.id;
+  refreshPowerupBar();
 }
 
 const PU_META = {
@@ -384,8 +386,9 @@ function syncChips(dt) {
     if (txt !== chip.lastText) { chip.time.textContent = txt; chip.lastText = txt; }
   }
   // board button
-  $('board-count').textContent = G.boardStock;
-  $('btn-board').classList.toggle('disabled', G.boardStock <= 0 && !G.boardActive);
+  const _boardOwned = !!(profile.data.store && profile.data.store.hoverboardOwned);
+  $('board-count').textContent = _boardOwned ? '∞' : G.boardStock;
+  $('btn-board').classList.toggle('disabled', !_boardOwned && G.boardStock <= 0 && !G.boardActive);
   $('board-bar-fill').style.width = G.boardActive ? (G.boardTimer / 20 * 100) + '%' : '0%';
 }
 
@@ -691,9 +694,8 @@ function checkObstacleCollision(o) {
     if (G.playerY < o.dims.h + 0.12) handleHit(o);
   }
 }
-function collectPowerup(p) {
-  const mult = G.effects.multiplier > 0 ? 2 : 1;
-  switch (p.type) {
+function triggerPowerup(type) {
+  switch (type) {
     case 'jetpack':
       G.effects.jetpack = PU_META.jetpack.dur;
       jetpack.group.visible = true;
@@ -715,15 +717,21 @@ function collectPowerup(p) {
       announce('🛹 +1 HOVERBOARD!', 1100);
       toast('Press BOARD whenever you need it', 1800); break;
   }
+}
+function collectPowerup(p) {
+  const mult = G.effects.multiplier > 0 ? 2 : 1;
+  triggerPowerup(p.type);
   burst(p.mesh.position.x, 1.3, 0, 0xffd23e, 12, 4);
   G.score += 25 * mult;
 }
 function activateBoard() {
-  if (state !== 'playing' || G.boardActive || G.boardStock <= 0) {
-    if (state === 'playing' && G.boardStock <= 0 && !G.boardActive) toast('🛹 No hoverboard — grab a purple board!', 1400);
+  const ownedBoard = !!(profile.data.store && profile.data.store.hoverboardOwned);
+  if (state !== 'playing' || G.boardActive || (!ownedBoard && G.boardStock <= 0)) {
+    if (state === 'playing' && !ownedBoard && G.boardStock <= 0 && !G.boardActive) toast('🛹 No hoverboard — grab a purple board, or buy one in the Store!', 1400);
     return;
   }
-  G.boardStock--; G.boardActive = true; G.boardTimer = 20;
+  if (!ownedBoard) G.boardStock--; // purchased hoverboard: free activation, never charged again
+  G.boardActive = true; G.boardTimer = 20;
   hoverboardMesh.visible = true;
   announce('🛹 HOVERBOARD!', 900);
   burst(G.playerX, 0.3, 0, 0x35e0ff, 10, 3);
@@ -809,6 +817,294 @@ window.addEventListener('keydown', e => {
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'playing') pauseGame(); });
 
+// ------------------------------------------------------------------ coin store
+// Earned coins only — no real money, no payments, no gambling. Purchases are
+// permanent (guest profile), deducted exactly once, and blocked with a clear
+// message when the balance is too low.
+const STORE_SKINS = [
+  { id: 'king', name: 'Classic KING', price: 0, icon: '👑', desc: 'The default Areraj hero outfit. Always yours, always free.' },
+  { id: 'blue', name: 'Blue Godzilla Skin', price: 1000, icon: '💙', desc: 'Electric-blue outfit, cyan trim — a Godzilla-inspired power look on KING.' },
+  { id: 'black', name: 'Black Godzilla Skin', price: 1000, icon: '🖤', desc: 'Stealth-black outfit, gold trim, crimson accent. Pure night-runner style.' },
+];
+const STORE_HOVERBOARD = { name: 'Hoverboard', price: 200, icon: '🛹', desc: 'Your own hoverboard, forever. Activate free, anytime, with the BOARD button or double-tap.' };
+const STORE_POWERUPS = [
+  { type: 'jetpack', name: 'Jetpack', icon: '🚀', price: 500, desc: 'Fly above the traffic and grab sky coins.' },
+  { type: 'magnet', name: 'Coin Magnet', icon: '🧲', price: 300, desc: 'Pulls nearby coins straight to KING.' },
+  { type: 'shield', name: 'Shield', icon: '🛡️', price: 350, desc: 'Survive one crash while it lasts.' },
+  { type: 'sneakers', name: 'Super Jump', icon: '👟', price: 250, desc: 'Jump much higher and farther.' },
+  { type: 'multiplier', name: 'Coin Multiplier', icon: '✖️2', price: 400, desc: 'Double coins for a while.' },
+];
+let storeCat = 'skins';
+let storeSel = 'skin:king';
+
+function _storeMsg(txt, ok) {
+  const el = $('store-msg');
+  if (el) { el.textContent = txt; el.classList.toggle('bad', !ok); }
+}
+function _notEnough(name, price) {
+  _storeMsg('❌ Not enough coins — ' + name + ' costs 🪙' + price + ' and you have 🪙' + profile.coins + '. Run to earn more!', false);
+  toast('🪙 Not enough coins!', 1200);
+}
+function buySkinItem(id) {
+  const sk = STORE_SKINS.find(x => x.id === id);
+  if (!sk) return;
+  const st = profile.data.store;
+  if (st.ownedSkins.includes(id)) { selectSkinItem(id); return; }
+  if (profile.coins < sk.price) { _notEnough(sk.name, sk.price); return; }
+  if (!profile.spendCoins(sk.price)) { _notEnough(sk.name, sk.price); return; }
+  st.ownedSkins.push(id);
+  profile.save();
+  _storeMsg('✅ Purchased ' + sk.name + '! It is yours forever.', true);
+  toast('✅ ' + sk.name + ' unlocked!', 1500);
+  refreshProfileUI();
+  renderStoreItems();
+  const m = previewMeta('skin:' + id);
+  showStorePreview('skin:' + id, m.label, m.emoji);
+}
+function selectSkinItem(id) {
+  const st = profile.data.store;
+  if (!st.ownedSkins.includes(id)) return;
+  st.selectedSkin = id;
+  profile.save();
+  applyKingSkin(king, id);
+  const sk = STORE_SKINS.find(x => x.id === id);
+  _storeMsg('👑 ' + (sk ? sk.name : id) + ' equipped — look behind this panel!', true);
+  renderStoreItems();
+}
+function buyHoverboardItem() {
+  const st = profile.data.store;
+  if (st.hoverboardOwned) { _storeMsg('🛹 You already own the Hoverboard — activation is free!', true); return; }
+  if (profile.coins < STORE_HOVERBOARD.price) { _notEnough(STORE_HOVERBOARD.name, STORE_HOVERBOARD.price); return; }
+  if (!profile.spendCoins(STORE_HOVERBOARD.price)) { _notEnough(STORE_HOVERBOARD.name, STORE_HOVERBOARD.price); return; }
+  st.hoverboardOwned = true;
+  profile.save();
+  _storeMsg('✅ Hoverboard purchased! Press BOARD in-game anytime — free, forever.', true);
+  toast('🛹 Hoverboard unlocked!', 1500);
+  refreshProfileUI();
+  renderStoreItems();
+}
+function buyPowerupItem(type) {
+  const pu = STORE_POWERUPS.find(x => x.type === type);
+  if (!pu) return;
+  if (profile.coins < pu.price) { _notEnough(pu.name, pu.price); return; }
+  if (!profile.spendCoins(pu.price)) { _notEnough(pu.name, pu.price); return; }
+  const st = profile.data.store;
+  st.powerups[type] = (st.powerups[type] || 0) + 1;
+  profile.save();
+  _storeMsg('✅ Purchased ' + pu.name + '! Tap its HUD button during a run to use it.', true);
+  toast('🎒 ' + pu.name + ' added to inventory!', 1500);
+  refreshProfileUI();
+  renderStoreItems();
+}
+function refreshPowerupBar() {
+  const st = profile.data.store;
+  if (!st || !st.powerups) return;
+  let any = false;
+  STORE_POWERUPS.forEach(pu => {
+    const n = st.powerups[pu.type] || 0;
+    const countEl = $('pu-count-' + pu.type);
+    if (countEl) countEl.textContent = n;
+    const btn = $('pu-' + pu.type);
+    if (btn) { btn.classList.toggle('empty', n <= 0); }
+    if (n > 0) any = true;
+  });
+  const bar = $('powerup-bar');
+  if (bar) bar.classList.toggle('hidden', !any);
+}
+function useInventoryPowerup(type) {
+  if (state !== 'playing') return;
+  const st = profile.data.store;
+  if (!st || (st.powerups[type] || 0) <= 0) return;
+  st.powerups[type]--;
+  profile.save();
+  refreshPowerupBar();
+  triggerPowerup(type);
+  burst(G.playerX, 1.2, 0, 0xffd23e, 10, 3);
+}
+function previewMeta(key) {
+  if (key.startsWith('skin:')) {
+    const sk = STORE_SKINS.find(x => x.id === key.slice(5)) || STORE_SKINS[0];
+    return { label: sk.name, emoji: sk.icon };
+  }
+  if (key === 'hoverboard') return { label: STORE_HOVERBOARD.name, emoji: STORE_HOVERBOARD.icon };
+  const pu = STORE_POWERUPS.find(x => x.type === key.slice(3));
+  return pu ? { label: pu.name, emoji: pu.icon } : { label: '', emoji: '👑' };
+}
+function _defaultSelForCat() {
+  if (storeCat === 'hoverboard') return 'hoverboard';
+  if (storeCat === 'powerups') return 'pu:jetpack';
+  return 'skin:' + ((profile.data.store && profile.data.store.selectedSkin) || 'king');
+}
+function setStoreCat(cat) {
+  storeCat = cat;
+  document.querySelectorAll('.store-tab').forEach(t => t.classList.toggle('active', t.dataset.cat === cat));
+  storeSel = _defaultSelForCat();
+  renderStoreItems();
+  const m = previewMeta(storeSel);
+  showStorePreview(storeSel, m.label, m.emoji);
+}
+function renderStoreItems() {
+  const wrap = $('store-items');
+  if (!wrap) return;
+  const bal = profile.coins;
+  const st = profile.data.store;
+  let html = '';
+  if (storeCat === 'skins') {
+    STORE_SKINS.forEach(sk => {
+      const owned = st.ownedSkins.includes(sk.id);
+      const selected = st.selectedSkin === sk.id;
+      const afford = bal >= sk.price;
+      html += '<div class="store-card' + (storeSel === 'skin:' + sk.id ? ' sel' : '') + '" data-previewkey="skin:' + sk.id + '">'
+        + '<div class="sc-icon">' + sk.icon + '</div><div class="sc-name">' + sk.name + '</div>'
+        + '<div class="sc-desc">' + sk.desc + '</div>'
+        + '<div class="sc-status">' + (owned ? (selected ? '👑 SELECTED' : '✓ OWNED') : (sk.price === 0 ? 'FREE' : '🪙 ' + sk.price)) + '</div>'
+        + '<div class="sc-btns">'
+        + (!owned ? '<button class="btn btn-saffron btn-small' + (afford ? '' : ' dim') + '" data-buy-skin="' + sk.id + '">Buy 🪙' + sk.price + '</button>' : '')
+        + (owned && !selected ? '<button class="btn btn-gold btn-small" data-select-skin="' + sk.id + '">Select</button>' : '')
+        + (owned && selected ? '<button class="btn btn-ghost btn-small" disabled>Selected 👑</button>' : '')
+        + '</div></div>';
+    });
+  } else if (storeCat === 'hoverboard') {
+    const owned = !!st.hoverboardOwned;
+    const afford = bal >= STORE_HOVERBOARD.price;
+    html += '<div class="store-card sel" data-previewkey="hoverboard">'
+      + '<div class="sc-icon">' + STORE_HOVERBOARD.icon + '</div><div class="sc-name">' + STORE_HOVERBOARD.name + '</div>'
+      + '<div class="sc-desc">' + STORE_HOVERBOARD.desc + '</div>'
+      + '<div class="sc-status">' + (owned ? '✓ OWNED — free activation' : '🪙 ' + STORE_HOVERBOARD.price) + '</div>'
+      + '<div class="sc-btns">'
+      + (!owned ? '<button class="btn btn-saffron btn-small' + (afford ? '' : ' dim') + '" data-buy-board="1">Buy 🪙' + STORE_HOVERBOARD.price + '</button>' : '<button class="btn btn-ghost btn-small" disabled>Owned ✓</button>')
+      + '</div></div>';
+  } else {
+    STORE_POWERUPS.forEach(pu => {
+      const n = st.powerups[pu.type] || 0;
+      const afford = bal >= pu.price;
+      html += '<div class="store-card' + (storeSel === 'pu:' + pu.type ? ' sel' : '') + '" data-previewkey="pu:' + pu.type + '">'
+        + '<div class="sc-icon">' + pu.icon + '</div><div class="sc-name">' + pu.name + '</div>'
+        + '<div class="sc-desc">' + pu.desc + '</div>'
+        + '<div class="sc-status">🎒 Inventory: ×' + n + ' &nbsp;•&nbsp; 🪙 ' + pu.price + '</div>'
+        + '<div class="sc-btns"><button class="btn btn-saffron btn-small' + (afford ? '' : ' dim') + '" data-buy-pu="' + pu.type + '">Buy 🪙' + pu.price + '</button></div></div>';
+    });
+  }
+  wrap.innerHTML = html;
+  const balEl = $('store-balance');
+  if (balEl) balEl.textContent = bal;
+}
+function onStoreItemsClick(e) {
+  const buySkinB = e.target.closest('[data-buy-skin]');
+  if (buySkinB) { buySkinItem(buySkinB.dataset.buySkin); return; }
+  const selSkinB = e.target.closest('[data-select-skin]');
+  if (selSkinB) { selectSkinItem(selSkinB.dataset.selectSkin); return; }
+  const buyBoardB = e.target.closest('[data-buy-board]');
+  if (buyBoardB) { buyHoverboardItem(); return; }
+  const buyPuB = e.target.closest('[data-buy-pu]');
+  if (buyPuB) { buyPowerupItem(buyPuB.dataset.buyPu); return; }
+  const card = e.target.closest('[data-previewkey]');
+  if (card) {
+    storeSel = card.dataset.previewkey;
+    renderStoreItems();
+    const m = previewMeta(storeSel);
+    showStorePreview(storeSel, m.label, m.emoji);
+  }
+}
+// ---- 3D store preview (own tiny renderer, created once, reused) ----------
+let storePreview = null;
+function ensureStorePreview() {
+  if (storePreview) return storePreview.ok;
+  storePreview = { ok: false, items: new Map(), raf: 0, current: null, lastT: 0 };
+  try {
+    const canvas = $('store-preview');
+    if (!canvas || typeof THREE.WebGLRenderer !== 'function') return false;
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    const scene = new THREE.Scene();
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.15));
+    const dir = new THREE.DirectionalLight(0xffffff, 2.2);
+    dir.position.set(2, 3, 3);
+    scene.add(dir);
+    const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 60);
+    storePreview.renderer = renderer;
+    storePreview.scene = scene;
+    storePreview.camera = camera;
+    storePreview.ok = true;
+    return true;
+  } catch (e) { return false; }
+}
+function _previewItem(key) {
+  if (storePreview.items.has(key)) return storePreview.items.get(key);
+  let obj = null;
+  if (key.startsWith('skin:')) { const k = buildKing(); applyKingSkin(k, key.slice(5)); obj = k.group; }
+  else if (key === 'hoverboard') obj = buildHoverboard();
+  else if (key.startsWith('pu:')) obj = buildPowerup(key.slice(3));
+  const wrap = new THREE.Group();
+  wrap.add(obj);
+  const bb = new THREE.Box3().setFromObject(obj);
+  const c = bb.getCenter(new THREE.Vector3());
+  const szv = bb.getSize(new THREE.Vector3());
+  obj.position.sub(c); // centre the item on the origin for framing
+  wrap.userData.radius = Math.max(szv.x, szv.y, szv.z) * 0.5 || 0.5;
+  wrap.visible = false;
+  storePreview.scene.add(wrap);
+  storePreview.items.set(key, wrap);
+  return wrap;
+}
+function _stopPreviewLoop() {
+  if (storePreview && storePreview.raf) { cancelAnimationFrame(storePreview.raf); storePreview.raf = 0; }
+}
+function _startPreviewLoop() {
+  if (!storePreview || !storePreview.ok || storePreview.raf) return;
+  const step = (t) => {
+    storePreview.raf = requestAnimationFrame(step);
+    const dt = storePreview.lastT ? Math.min(0.05, (t - storePreview.lastT) / 1000) : 0.016;
+    storePreview.lastT = t;
+    if (storePreview.current) storePreview.current.rotation.y += dt * 1.4;
+    try { storePreview.renderer.render(storePreview.scene, storePreview.camera); }
+    catch (e) { _stopPreviewLoop(); }
+  };
+  storePreview.raf = requestAnimationFrame(step);
+}
+function showStorePreview(key, label, emoji) {
+  const nameEl = $('store-preview-name');
+  if (nameEl) nameEl.textContent = label;
+  const cv = $('store-preview');
+  const fb = $('store-preview-fallback');
+  if (!ensureStorePreview()) {
+    if (cv) cv.classList.add('hidden');
+    if (fb) { fb.textContent = emoji; fb.classList.remove('hidden'); }
+    return;
+  }
+  const wrap = _previewItem(key);
+  storePreview.items.forEach(w => { w.visible = false; });
+  wrap.visible = true;
+  wrap.rotation.y = 0.6;
+  storePreview.current = wrap;
+  const r = wrap.userData.radius;
+  storePreview.camera.position.set(r * 0.85, r * 0.8 + 0.15, r * 3.3 + 0.7);
+  storePreview.camera.lookAt(0, 0, 0);
+  if (cv) cv.classList.remove('hidden');
+  if (fb) fb.classList.add('hidden');
+  const resize = () => {
+    const w = (cv && cv.clientWidth) || 280, h = (cv && cv.clientHeight) || 176;
+    storePreview.renderer.setSize(w, h, false);
+    storePreview.camera.aspect = w / h;
+    storePreview.camera.updateProjectionMatrix();
+  };
+  resize();
+  requestAnimationFrame(resize);
+  _startPreviewLoop();
+}
+function openStore() {
+  show('store-modal', true);
+  _storeMsg('', true);
+  renderStoreItems();
+  const m = previewMeta(storeSel);
+  showStorePreview(storeSel, m.label, m.emoji);
+}
+function closeStore() {
+  show('store-modal', false);
+  _stopPreviewLoop();
+}
+
 // ------------------------------------------------------------------ UI wiring
 function toggleBgmMute() {
   const muted = !profile.settings.bgmMuted;
@@ -828,6 +1124,20 @@ function wireUI() {
   refreshProfileUI(); syncAudioUI();
   const perfChk = $('chk-perf');
   if (perfChk) { perfChk.checked = !!profile.settings.perfPanel; perfChk.onchange = () => { profile.setSetting('perfPanel', perfChk.checked); _perfPanelAcc = 0.5; }; }
+  const storeBtn = $('btn-store');
+  if (storeBtn) storeBtn.onclick = () => { audio.unlock(); openStore(); };
+  const storeClose = $('btn-store-close');
+  if (storeClose) storeClose.onclick = closeStore;
+  const storeBack = $('btn-store-back');
+  if (storeBack) storeBack.onclick = closeStore;
+  document.querySelectorAll('.store-tab').forEach(t => { t.onclick = () => setStoreCat(t.dataset.cat); });
+  const storeItemsEl = $('store-items');
+  if (storeItemsEl) storeItemsEl.addEventListener('click', onStoreItemsClick);
+  document.querySelectorAll('.pu-btn').forEach(b => {
+    b.addEventListener('pointerdown', e => e.stopPropagation());
+    b.addEventListener('click', e => { e.stopPropagation(); audio.unlock(); useInventoryPowerup(b.dataset.pu); });
+  });
+  refreshPowerupBar();
   $('sel-quality').value = profile.settings.quality;
   $('btn-play').onclick = () => { audio.unlock(); startRun(); };
   $('btn-restart-go').onclick = () => { audio.unlock(); startRun(); };

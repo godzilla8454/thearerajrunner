@@ -351,6 +351,42 @@ export function buildKing() {
   };
 }
 
+// ---- KING outfit skins (Store) -------------------------------------------
+// Recolours by each part's ORIGINAL hex (tagged on first application), so any
+// sequence of switches works. Materials are cloned before mutation because a
+// few outfit materials come from the shared module cache.
+export const KING_SKIN_PALETTES = {
+  king:  { jacket: 0x232c3d, jacketD: 0x171d29, pants: 0x252b33, pantsD: 0x171c22, shirt: 0xf2ead9, trim: 0xffb52e, accent: 0xff6a1a, shoe: 0xf5f2ea },
+  blue:  { jacket: 0x1e4f9e, jacketD: 0x14335f, pants: 0x1b2f52, pantsD: 0x101c33, shirt: 0xd9ecff, trim: 0x67e8f9, accent: 0x38bdf8, shoe: 0xe8f4ff },
+  black: { jacket: 0x232326, jacketD: 0x121214, pants: 0x1c1c20, pantsD: 0x111113, shirt: 0x45454d, trim: 0xffb52e, accent: 0xff4757, shoe: 0xd8d8dc },
+};
+const _KING_ROLE_BY_HEX = {
+  0x232c3d: 'jacket', 0x171d29: 'jacketD', 0x252b33: 'pants', 0x171c22: 'pantsD',
+  0xf2ead9: 'shirt', 0xffb52e: 'trim', 0xff6a1a: 'accent', 0xf5f2ea: 'shoe',
+};
+export function applyKingSkin(king, skinId) {
+  const pal = KING_SKIN_PALETTES[skinId] || KING_SKIN_PALETTES.king;
+  const owned = new Set();
+  king.group.traverse(o => {
+    if (!o.isMesh || !o.material || !o.material.color) return;
+    const m = o.material;
+    if (m.userData.baseHex === undefined) m.userData.baseHex = m.color.getHex();
+    if (_KING_ROLE_BY_HEX[m.userData.baseHex] && !m.userData.skinOwned) {
+      const cl = m.clone();
+      cl.userData.baseHex = m.userData.baseHex;
+      cl.userData.skinOwned = true;
+      o.material = cl;
+    }
+    if (o.material.userData.skinOwned) owned.add(o.material);
+  });
+  owned.forEach(m => {
+    const role = _KING_ROLE_BY_HEX[m.userData.baseHex];
+    const c = new THREE.Color(pal[role]);
+    m.color.copy(c);
+    if (m.emissive && m.emissiveIntensity > 0) m.emissive.copy(c).multiplyScalar(0.45);
+  });
+}
+
 // ---- attachments ---------------------------------------------------------
 export function buildHoverboard() {
   const g = new THREE.Group();

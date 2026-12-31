@@ -38,6 +38,14 @@
 
     <div id="power-chips"></div>
 
+    <div id="powerup-bar" class="hidden">
+      <button class="pu-btn" id="pu-jetpack" data-pu="jetpack" aria-label="Use Jetpack">🚀<b id="pu-count-jetpack">0</b></button>
+      <button class="pu-btn" id="pu-magnet" data-pu="magnet" aria-label="Use Coin Magnet">🧲<b id="pu-count-magnet">0</b></button>
+      <button class="pu-btn" id="pu-shield" data-pu="shield" aria-label="Use Shield">🛡️<b id="pu-count-shield">0</b></button>
+      <button class="pu-btn" id="pu-sneakers" data-pu="sneakers" aria-label="Use Super Jump">👟<b id="pu-count-sneakers">0</b></button>
+      <button class="pu-btn" id="pu-multiplier" data-pu="multiplier" aria-label="Use Coin Multiplier">✖️2<b id="pu-count-multiplier">0</b></button>
+    </div>
+
     <div id="temple-banner" class="hidden">
       <div class="temple-title">ॐ श्री सोमेश्वरनाथ महादेव <span>ARERAJ</span></div>
       <div class="temple-sub">🔱 MAHADEV'S BLESSING — KING IS INVINCIBLE!</div>
@@ -104,6 +112,7 @@
 
       <button id="btn-play" class="btn btn-gold btn-big">▶ RUN!</button>
       <div class="menu-btns">
+        <button id="btn-store" class="btn btn-gold">🛒 Store</button>
         <button id="btn-howto" class="btn btn-ghost">❓ How to Play</button>
         <button id="btn-settings-menu" class="btn btn-ghost">⚙️ Settings</button>
         <button id="btn-about" class="btn btn-ghost">🗺️ About Areraj</button>
@@ -191,6 +200,31 @@
   </div>
 
   <!-- ============ HOW TO PLAY ============ -->
+
+  <div id="store-modal" class="overlay hidden">
+    <div class="panel panel-scroll">
+      <div class="store-head">
+        <h2>🛒 STORE</h2>
+        <div class="store-balance">🪙 <b id="store-balance">0</b></div>
+        <button id="btn-store-close" class="icon-btn" aria-label="Close store">✕</button>
+      </div>
+      <p class="mini-note">Spend coins you earn by running. No real money — ever.</p>
+      <div class="store-tabs">
+        <button class="store-tab active" data-cat="skins">👑 Skins</button>
+        <button class="store-tab" data-cat="hoverboard">🛹 Hoverboard</button>
+        <button class="store-tab" data-cat="powerups">⚡ Power-ups</button>
+      </div>
+      <div id="store-preview-wrap">
+        <canvas id="store-preview"></canvas>
+        <div id="store-preview-fallback">👑</div>
+        <div id="store-preview-name">Classic KING</div>
+      </div>
+      <div id="store-items"></div>
+      <div id="store-msg" class="store-msg"></div>
+      <button id="btn-store-back" class="btn btn-gold">⬅ Back to Menu</button>
+    </div>
+  </div>
+
   <div id="howto-modal" class="overlay hidden">
     <div class="panel panel-scroll">
       <h2>❓ HOW TO PLAY</h2>

@@ -165,3 +165,35 @@ select { width:100%; padding:12px; border-radius:10px; font-size:15px; font-weig
   background: rgba(6, 14, 24, 0.78); color: #bfe3ff; border: 1px solid rgba(140, 200, 255, 0.35);
   border-radius: 8px; padding: 6px 9px; font: 500 11px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
+
+/* ---- coin store ---- */
+.store-head { display:flex; align-items:center; gap:10px; }
+.store-head h2 { margin:0; flex:1; text-align:left; }
+.store-balance { background:rgba(255,181,46,.18); border:2px solid #ffb52e; color:#ffd76a; border-radius:999px; padding:4px 12px; font-size:17px; font-weight:900; }
+.store-tabs { display:flex; gap:8px; margin:10px 0; }
+.store-tab { flex:1; padding:10px 4px; border-radius:12px; border:2px solid rgba(255,255,255,.25); background:rgba(255,255,255,.08); color:#fff; font-weight:800; font-size:14px; cursor:pointer; }
+.store-tab.active { background:linear-gradient(180deg,#ffb52e,#f08a1d); color:#2b1600; border-color:#ffd76a; }
+#store-preview-wrap { position:relative; height:176px; border-radius:16px; overflow:hidden; background:radial-gradient(circle at 50% 30%, #2a4a6b, #101e30 75%); border:2px solid rgba(255,255,255,.18); margin-bottom:10px; }
+#store-preview { width:100%; height:100%; display:block; }
+#store-preview.hidden { display:none; }
+#store-preview-fallback { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:84px; }
+#store-preview-name { position:absolute; left:0; right:0; bottom:6px; text-align:center; font-weight:900; font-size:16px; color:#ffe9b0; text-shadow:0 2px 6px rgba(0,0,0,.7); pointer-events:none; }
+#store-items { display:flex; flex-direction:column; gap:10px; margin-bottom:10px; }
+.store-card { display:flex; flex-direction:column; gap:2px; background:rgba(255,255,255,.08); border:2px solid rgba(255,255,255,.16); border-radius:16px; padding:10px 12px; cursor:pointer; text-align:left; }
+.store-card.sel { border-color:#ffb52e; background:rgba(255,181,46,.14); }
+.sc-icon { font-size:30px; line-height:1; }
+.sc-name { font-size:18px; font-weight:900; color:#fff; }
+.sc-desc { font-size:13px; color:#cfe2f2; }
+.sc-status { font-size:13px; font-weight:800; color:#ffd76a; margin-top:2px; }
+.sc-btns { display:flex; gap:8px; margin-top:6px; }
+.sc-btns .btn { flex:1; }
+.sc-btns .btn.dim { opacity:.55; }
+.store-msg { min-height:22px; font-weight:800; font-size:14px; color:#7be495; text-align:center; margin:4px 0 10px; }
+.store-msg.bad { color:#ff8a7a; }
+/* ---- HUD power-up inventory bar ---- */
+#powerup-bar { position:absolute; left:calc(env(safe-area-inset-left,0px) + 10px); bottom:calc(env(safe-area-inset-bottom,0px) + 104px); display:flex; flex-direction:column; gap:8px; pointer-events:none; z-index:6; }
+#powerup-bar.hidden { display:none; }
+.pu-btn { pointer-events:auto; position:relative; width:54px; height:54px; border-radius:50%; border:2px solid rgba(255,215,106,.8); background:radial-gradient(circle at 35% 30%, #3d5a80, #16283f); color:#fff; font-size:24px; font-weight:900; display:flex; align-items:center; justify-content:center; box-shadow:0 4px 12px rgba(0,0,0,.45); cursor:pointer; }
+.pu-btn:active { transform:scale(.92); }
+.pu-btn b { position:absolute; top:-4px; right:-4px; min-width:22px; height:22px; padding:0 5px; border-radius:999px; background:#ffb52e; color:#2b1600; font-size:13px; font-weight:900; display:flex; align-items:center; justify-content:center; border:2px solid #fff3d6; }
+.pu-btn.empty { opacity:.45; filter:grayscale(.5); }
