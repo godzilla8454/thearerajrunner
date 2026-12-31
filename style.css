@@ -197,3 +197,5 @@ select { width:100%; padding:12px; border-radius:10px; font-size:15px; font-weig
 .pu-btn:active { transform:scale(.92); }
 .pu-btn b { position:absolute; top:-4px; right:-4px; min-width:22px; height:22px; padding:0 5px; border-radius:999px; background:#ffb52e; color:#2b1600; font-size:13px; font-weight:900; display:flex; align-items:center; justify-content:center; border:2px solid #fff3d6; }
 .pu-btn.empty { opacity:.45; filter:grayscale(.5); }
+
+#board-bar-fill.cooldown { background:#ff9a3d !important; }

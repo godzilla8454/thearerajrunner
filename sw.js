@@ -1,7 +1,7 @@
 // KING RUNNER — offline cache (Cloudflare Pages friendly, no build step).
 // Caches the whole app shell so the installed/downloaded game keeps working
 // offline after first load. Bump VERSION whenever app files change.
-const CACHE = 'king-runner-v2';
+const CACHE = 'king-runner-v3';
 const SHELL = [
   './',
   './index.html',

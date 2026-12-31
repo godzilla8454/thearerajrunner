@@ -36,7 +36,8 @@ const DEFAULTS = () => ({
   store: { // coin store ownership (permanent, saved with the guest profile)
     ownedSkins: ['king'],
     selectedSkin: 'king',
-    hoverboardOwned: false,
+    hoverboardCount: 0,          // purchased Hoverboard uses (exactly 1 per 200-coin buy)
+    hoverboardCooldownUntil: 0, // epoch ms when the recharge cooldown ends (0 = ready)
     powerups: { jetpack: 0, magnet: 0, shield: 0, sneakers: 0, multiplier: 0 },
   },
 });
@@ -66,6 +67,11 @@ export class GuestProfile {
           powerups: { ...d.store.powerups, ...(ps.powerups || {}) },
         },
       };
+      // migrate the old permanent-hoverboard flag: one paid board = one use
+      if (merged.store.hoverboardOwned) merged.store.hoverboardCount = (merged.store.hoverboardCount || 0) + 1;
+      delete merged.store.hoverboardOwned;
+      merged.store.hoverboardCount = Math.max(0, Math.floor(merged.store.hoverboardCount || 0));
+      merged.store.hoverboardCooldownUntil = Math.max(0, merged.store.hoverboardCooldownUntil || 0);
       if (!merged.guestId) merged.guestId = makeGuestId();
       return merged;
     } catch (e) {
