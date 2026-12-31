@@ -950,7 +950,7 @@ function updatePerfPanel(dt) {
     '📊 ' + fps + ' FPS • ' + fs.avg.toFixed(1) + 'ms avg • worst ' + fs.worst.toFixed(0) + 'ms • 1%low ~' + (fs.p95 > 0 ? Math.round(1000 / fs.p95) : 0) + ' FPS\n' +
     'tier ' + tier + ' • draws ' + (rd.calls || 0) + ' • tris ' + _fmtTris(rd.triangles || 0) + '\n' +
     'geo ' + (mem.geometries || 0) + ' • tex ' + (mem.textures || 0) + ' • programs ' + progs + '\n' +
-    'gpu ' + _gpu.short + (_gpu.weak ? ' (weak tier)' : '');
+    'gpu ' + _gpu.short + (_gpu.weak ? ' (weak tier)' : '') + ' • panel ' + (perf.detectedHz || '?') + 'Hz (game target 120)';
 }
 function updateGovernor(rawDt) {
   // Sample every rAF callback (menu included) so the display refresh rate is
