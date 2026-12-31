@@ -417,7 +417,7 @@ export class Environment {
     this.arch.position.set(0, 0, -16); this.arch.visible = true; this.archActive = true;
   }
   /** templeZ: world z of active temple complex, or null. Hides right buildings that would sit in the pond. */
-  update(dt, speed, templeZ = null) {
+  update(dt, speed, templeZ = null, schoolZ = null, shrineZ = null) {
     let minZ = Infinity;
     for (const seg of this.segments) {
       seg.position.z += speed * dt;
@@ -432,9 +432,13 @@ export class Environment {
       // stops renderer traversal of ~35 meshes at a time (pure CPU saving).
       const wantVisible = cz > -140 && cz < 26;
       if (seg.visible !== wantVisible) seg.visible = wantVisible;
-      // hide right-side buildings while the temple pond occupies that stretch
-      const wantRight = templeZ === null || Math.abs(cz - templeZ) >= SEG_LEN + 16;
+      // hide side buildings while a landmark occupies that stretch (temple complex right,
+      // roadside shrine right, school left) so nothing overlaps the set pieces
+      const wantRight = (templeZ === null || Math.abs(cz - templeZ) >= SEG_LEN + 16)
+        && (shrineZ === null || Math.abs(cz - shrineZ) >= SEG_LEN + 16);
       if (seg.userData.rightG.visible !== wantRight) seg.userData.rightG.visible = wantRight;
+      const wantLeft = schoolZ === null || Math.abs(cz - schoolZ) >= SEG_LEN + 20;
+      if (seg.userData.leftG.visible !== wantLeft) seg.userData.leftG.visible = wantLeft;
     }
     if (this.archActive) {
       this.arch.position.z += speed * dt;

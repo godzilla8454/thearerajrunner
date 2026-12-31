@@ -22,3 +22,7 @@ Mahadev note: the supplied QACrHYlxB3A reference is a 5-second
 "Har Har Mahadev" clip. At the temple event the game loops that exact
 clip across the 10-second blessing, ducks the background music, then
 restores it when the blessing ends.
+school.mp3 - OPTIONAL owner-supplied school-appearance sting (plays ONCE when
+the school appears). No substitute sound is used if it is absent. Only add a
+file you own/have rights to (e.g. your own recording or licensed clip - the
+referenced YouTube Short is third-party content and was NOT downloaded).
